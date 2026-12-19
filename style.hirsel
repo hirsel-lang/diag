@@ -1,0 +1,333 @@
+// Pure ANSI styling, character sets, and renderer configuration (zero IO authority).
+
+/// The 16 named ANSI terminal colors.
+pub type Color: key =
+    Black
+    | Red
+    | Green
+    | Yellow
+    | Blue
+    | Magenta
+    | Cyan
+    | White
+    | BrightBlack
+    | BrightRed
+    | BrightGreen
+    | BrightYellow
+    | BrightBlue
+    | BrightMagenta
+    | BrightCyan
+    | BrightWhite
+
+/// Pure SGR text styling attributes.
+pub type Style: key {
+    fg: Option[Color],
+    bold: bool,
+    dim: bool,
+    underline: bool,
+}
+
+/// Explicit color enablement chosen by the caller (no ambient TTY/env inspection).
+pub type ColorChoice: key = Never | Always
+
+/// Layout verbosity for text rendering.
+pub type DisplayStyle: key = Rich | Medium | Short
+
+/// Complete style palette for every element of a rendered diagnostic.
+pub type Styles: key {
+    header_bug: Style,
+    header_error: Style,
+    header_warning: Style,
+    header_note: Style,
+    header_help: Style,
+    header_message: Style,
+    primary_label_bug: Style,
+    primary_label_error: Style,
+    primary_label_warning: Style,
+    primary_label_note: Style,
+    primary_label_help: Style,
+    secondary_label: Style,
+    line_number: Style,
+    source_border: Style,
+    note_bullet: Style,
+    help_label: Style,
+    suggestion_add: Style,
+    suggestion_remove: Style,
+}
+
+/// Box-drawing or ASCII characters used to draw diagnostic borders and carets.
+pub type Chars: key {
+    snippet_start: String,
+    source_border_left: String,
+    source_border_left_break: String,
+    note_bullet: String,
+    single_primary_caret: String,
+    single_secondary_caret: String,
+    multi_primary_caret_start: String,
+    multi_primary_caret_end: String,
+    multi_secondary_caret_start: String,
+    multi_secondary_caret_end: String,
+    multi_top_left: String,
+    multi_top: String,
+    multi_bottom_left: String,
+    multi_bottom: String,
+    multi_left: String,
+    pointer_left: String,
+}
+
+/// Configuration controlling diagnostic layout, character set, tab expansion,
+/// context lines, ANSI color output, and control-character sanitization.
+pub type Config: key {
+    display_style: DisplayStyle,
+    color: ColorChoice,
+    tab_width: u64,
+    chars: Chars,
+    styles: Styles,
+    start_context_lines: u64,
+    end_context_lines: u64,
+    before_label_lines: u64,
+    after_label_lines: u64,
+    sanitize_controls: bool,
+}
+
+/// An empty style that emits no ANSI codes.
+pub fn plain_style() -> Style {
+    Style(fg: None, bold: false, dim: false, underline: false)
+}
+
+/// A foreground-only style.
+pub fn fg_style(c: Color) -> Style {
+    Style(fg: Some(c), bold: false, dim: false, underline: false)
+}
+
+/// A bold foreground style.
+pub fn bold_fg_style(c: Color) -> Style {
+    Style(fg: Some(c), bold: true, dim: false, underline: false)
+}
+
+fn color_sgr_code(c: Color) -> u64 {
+    match c {
+        Black => 30,
+        Red => 31,
+        Green => 32,
+        Yellow => 33,
+        Blue => 34,
+        Magenta => 35,
+        Cyan => 36,
+        White => 37,
+        BrightBlack => 90,
+        BrightRed => 91,
+        BrightGreen => 92,
+        BrightYellow => 93,
+        BrightBlue => 94,
+        BrightMagenta => 95,
+        BrightCyan => 96,
+        BrightWhite => 97,
+    }
+}
+
+fn style_has_attrs(st: Style) -> bool {
+    st.bold || st.dim || st.underline || option.is_some(st.fg)
+}
+
+fn push_sgr_open(mut out: String, st: Style) {
+    let mut codes: List[u64] = list.new()
+    if st.bold {
+        list.push(mut codes, 1)
+    }
+    if st.dim {
+        list.push(mut codes, 2)
+    }
+    if st.underline {
+        list.push(mut codes, 4)
+    }
+    if let Some(c) = st.fg {
+        list.push(mut codes, color_sgr_code(c))
+    }
+    if list.is_empty(codes) {
+        return
+    }
+    string.push(mut out, "\u{1b}[")
+    for i in 0u64 .. list.len(codes) {
+        if i > 0 {
+            string.push(mut out, ";")
+        }
+        string.push(mut out, "\(codes[i])")
+    }
+    string.push(mut out, "m")
+}
+
+/// Wraps `text` in one ANSI SGR sequence and a reset when `color == Always`
+/// and `st` has at least one attribute; otherwise returns `text` unchanged.
+pub fn paint(text: String, st: Style, color: ColorChoice) -> String {
+    if color == Never || !style_has_attrs(st) {
+        return string.from(text)
+    }
+    let mut out = string.with_capacity(string.byte_len(text) + 16)
+    push_sgr_open(mut out, st)
+    string.push(mut out, text)
+    string.push(mut out, "\u{1b}[0m")
+    out
+}
+
+/// Default color palette modeled on codespan-reporting / rustc.
+pub fn default_styles() -> Styles {
+    Styles(
+        header_bug: bold_fg_style(BrightRed),
+        header_error: bold_fg_style(BrightRed),
+        header_warning: bold_fg_style(BrightYellow),
+        header_note: bold_fg_style(BrightGreen),
+        header_help: bold_fg_style(BrightCyan),
+        header_message: Style(fg: None, bold: true, dim: false, underline: false),
+        primary_label_bug: fg_style(Red),
+        primary_label_error: fg_style(Red),
+        primary_label_warning: fg_style(Yellow),
+        primary_label_note: fg_style(Green),
+        primary_label_help: fg_style(Cyan),
+        secondary_label: fg_style(Cyan),
+        line_number: fg_style(Cyan),
+        source_border: fg_style(Cyan),
+        note_bullet: fg_style(Cyan),
+        help_label: bold_fg_style(BrightCyan),
+        suggestion_add: fg_style(Green),
+        suggestion_remove: fg_style(Red),
+    )
+}
+
+/// Style palette with all attributes cleared.
+pub fn plain_styles() -> Styles {
+    let p = plain_style()
+    Styles(
+        header_bug: p,
+        header_error: p,
+        header_warning: p,
+        header_note: p,
+        header_help: p,
+        header_message: p,
+        primary_label_bug: p,
+        primary_label_error: p,
+        primary_label_warning: p,
+        primary_label_note: p,
+        primary_label_help: p,
+        secondary_label: p,
+        line_number: p,
+        source_border: p,
+        note_bullet: p,
+        help_label: p,
+        suggestion_add: p,
+        suggestion_remove: p,
+    )
+}
+
+/// Header style for a severity.
+pub fn styles_header(styles: Styles, severity: Severity) -> Style {
+    match severity {
+        Bug => styles.header_bug,
+        Error => styles.header_error,
+        Warning => styles.header_warning,
+        Note => styles.header_note,
+        Help => styles.header_help,
+    }
+}
+
+/// Label style for a severity and `LabelStyle`.
+pub fn styles_label(styles: Styles, severity: Severity, ls: LabelStyle) -> Style {
+    match ls {
+        Secondary => styles.secondary_label,
+        Primary => match severity {
+            Bug => styles.primary_label_bug,
+            Error => styles.primary_label_error,
+            Warning => styles.primary_label_warning,
+            Note => styles.primary_label_note,
+            Help => styles.primary_label_help,
+        },
+    }
+}
+
+/// Unicode box-drawing character set (default, matches codespan-reporting).
+pub fn chars_unicode() -> Chars {
+    Chars(
+        snippet_start: "┌─",
+        source_border_left: "│",
+        source_border_left_break: "·",
+        note_bullet: "=",
+        single_primary_caret: "^",
+        single_secondary_caret: "-",
+        multi_primary_caret_start: "^",
+        multi_primary_caret_end: "^",
+        multi_secondary_caret_start: "'",
+        multi_secondary_caret_end: "'",
+        multi_top_left: "╭",
+        multi_top: "─",
+        multi_bottom_left: "╰",
+        multi_bottom: "─",
+        multi_left: "│",
+        pointer_left: "│",
+    )
+}
+
+/// Pure ASCII character set (rustc-like fallback).
+pub fn chars_ascii() -> Chars {
+    Chars(
+        snippet_start: "-->",
+        source_border_left: "|",
+        source_border_left_break: ".",
+        note_bullet: "=",
+        single_primary_caret: "^",
+        single_secondary_caret: "-",
+        multi_primary_caret_start: "^",
+        multi_primary_caret_end: "^",
+        multi_secondary_caret_start: "'",
+        multi_secondary_caret_end: "'",
+        multi_top_left: "/",
+        multi_top: "-",
+        multi_bottom_left: "\\",
+        multi_bottom: "-",
+        multi_left: "|",
+        pointer_left: "|",
+    )
+}
+
+/// Default plain Unicode rich configuration.
+pub fn default_config() -> Config {
+    Config(
+        display_style: Rich,
+        color: Never,
+        tab_width: 4,
+        chars: chars_unicode(),
+        styles: default_styles(),
+        start_context_lines: 3,
+        end_context_lines: 1,
+        before_label_lines: 0,
+        after_label_lines: 0,
+        sanitize_controls: false,
+    )
+}
+
+/// Plain ASCII rich configuration.
+pub fn ascii_config() -> Config {
+    let mut cfg = default_config()
+    cfg.chars = chars_ascii()
+    cfg
+}
+
+/// ANSI-colored Unicode rich configuration.
+pub fn ansi_config() -> Config {
+    let mut cfg = default_config()
+    cfg.color = Always
+    cfg
+}
+
+/// Compact single-line configuration (`file:line:col: severity[code]: message`).
+pub fn short_config() -> Config {
+    let mut cfg = default_config()
+    cfg.display_style = Short
+    cfg
+}
+
+/// Medium configuration (compact header + notes and help).
+pub fn medium_config() -> Config {
+    let mut cfg = default_config()
+    cfg.display_style = Medium
+    cfg
+}

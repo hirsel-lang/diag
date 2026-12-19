@@ -1,0 +1,1483 @@
+// Rich, Medium, and Short diagnostic text renderers (plain ASCII/Unicode and ANSI SGR).
+
+type SingleLabel {
+    style: LabelStyle,
+    start: u64,
+    end: u64,
+    message: String,
+}
+
+type MultiKind = Top(u64) | Left | Bottom(u64, String)
+
+type MultiEntry {
+    index: u64,
+    style: LabelStyle,
+    kind: MultiKind,
+}
+
+type SnippetLine {
+    line_index: u64,
+    line_number: u64,
+    range: Span,
+    single_labels: List[SingleLabel],
+    multi_labels: List[MultiEntry],
+    must_render: bool,
+}
+
+type LabeledFile {
+    file_id: u64,
+    start: u64,
+    name: String,
+    location: Location,
+    num_multi_labels: u64,
+    lines: List[SnippetLine],
+    max_label_style: LabelStyle,
+}
+
+type VerticalBound: key = BoundTop | BoundBottom
+
+type ActiveUnderline: key {
+    style: LabelStyle,
+    bound: VerticalBound,
+}
+
+fn min_u64(a: u64, b: u64) -> u64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+fn max_u64(a: u64, b: u64) -> u64 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+fn count_digits(n: u64) -> u64 {
+    if n < 10 {
+        return 1
+    }
+    let mut x = n
+    let mut d: u64 = 0
+    while x > 0 {
+        x /= 10
+        d += 1
+    }
+    d
+}
+
+fn is_overlapping(a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> bool {
+    max_u64(a_start, b_start) < min_u64(a_end, b_end)
+}
+
+fn label_priority(s: LabelStyle) -> u64 {
+    match s {
+        Secondary => 0,
+        Primary => 1,
+    }
+}
+
+fn leading_whitespace_bytes(s: String) -> u64 {
+    let mut at: u64 = 0
+    while let Some((c, next)) = string.next_scalar(s, at) {
+        if char.is_whitespace(c) {
+            at = next
+        } else {
+            break
+        }
+    }
+    at
+}
+
+fn split_note_lines(s: String) -> List[String] {
+    let mut out: List[String] = list.new()
+    let raw = string.as_bytes(s)
+    let n = list.len(raw)
+    if n == 0 {
+        return out
+    }
+    let mut start: u64 = 0
+    let mut i: u64 = 0
+    while i < n {
+        if raw[i] == b'\n' {
+            let end = if i > start && raw[i - 1] == b'\r' {
+                i - 1
+            } else {
+                i
+            }
+            list.push(mut out, string.from(string.slice(s, start, end)))
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < n {
+        let end = if raw[n - 1] == b'\r' {
+            n - 1
+        } else {
+            n
+        }
+        list.push(mut out, string.from(string.slice(s, start, end)))
+    }
+    out
+}
+
+fn maybe_sanitize(text: String, cfg: Config) -> String {
+    if cfg.sanitize_controls {
+        sanitize_controls(text)
+    } else {
+        string.from(text)
+    }
+}
+
+fn emit_open_style(mut out: String, st: Style, cfg: Config) {
+    if cfg.color == Always && style_has_attrs(st) {
+        push_sgr_open(mut out, st)
+    }
+}
+
+fn emit_reset_style(mut out: String, st: Style, cfg: Config) {
+    if cfg.color == Always && style_has_attrs(st) {
+        string.push(mut out, "\u{1b}[0m")
+    }
+}
+
+fn emit_styled(mut out: String, text: String, st: Style, cfg: Config) {
+    if cfg.color == Always && style_has_attrs(st) {
+        push_sgr_open(mut out, st)
+        string.push(mut out, text)
+        string.push(mut out, "\u{1b}[0m")
+    } else {
+        string.push(mut out, text)
+    }
+}
+
+fn emit_locus(mut out: String, name: String, loc: Location, cfg: Config) {
+    string.push(mut out, maybe_sanitize(name, cfg))
+    string.push(mut out, ":\(loc.line):\(loc.col)")
+}
+
+fn emit_outer_gutter(mut out: String, outer_padding: u64) {
+    string.push_fill(mut out, ' ', outer_padding + 1)
+}
+
+fn emit_outer_gutter_number(mut out: String, line_number: u64, outer_padding: u64, cfg: Config) {
+    let digits = "\(line_number)"
+    let dlen = string.byte_len(digits)
+    let mut padded = string.with_capacity(max_u64(outer_padding, dlen))
+    if outer_padding > dlen {
+        string.push_fill(mut padded, ' ', outer_padding - dlen)
+    }
+    string.push(mut padded, digits)
+    emit_styled(mut out, padded, cfg.styles.line_number, cfg)
+    string.push_char(mut out, ' ')
+}
+
+fn emit_border_left(mut out: String, cfg: Config) {
+    emit_styled(mut out, cfg.chars.source_border_left, cfg.styles.source_border, cfg)
+}
+
+fn emit_border_left_break(mut out: String, cfg: Config) {
+    emit_styled(mut out, cfg.chars.source_border_left_break, cfg.styles.source_border, cfg)
+}
+
+fn emit_header(
+    mut out: String,
+    locus: Option[(String, Location)],
+    severity: Severity,
+    code: Option[String],
+    message: String,
+    cfg: Config,
+) {
+    if let Some((name, loc)) = locus {
+        emit_locus(mut out, name, loc, cfg)
+        string.push(mut out, ": ")
+    }
+    let hdr_style = styles_header(cfg.styles, severity)
+    let mut sev_part = string.from(severity_name(severity))
+    if let Some(c) = code {
+        if !string.is_empty(c) {
+            string.push_char(mut sev_part, '[')
+            string.push(mut sev_part, maybe_sanitize(c, cfg))
+            string.push_char(mut sev_part, ']')
+        }
+    }
+    emit_styled(mut out, sev_part, hdr_style, cfg)
+    let mut msg_part = string.from(": ")
+    string.push(mut msg_part, maybe_sanitize(message, cfg))
+    emit_styled(mut out, msg_part, cfg.styles.header_message, cfg)
+    string.push_char(mut out, '\n')
+}
+
+fn emit_snippet_start(
+    mut out: String,
+    outer_padding: u64,
+    name: String,
+    loc: Location,
+    cfg: Config,
+) {
+    emit_outer_gutter(mut out, outer_padding)
+    emit_styled(mut out, cfg.chars.snippet_start, cfg.styles.source_border, cfg)
+    string.push_char(mut out, ' ')
+    emit_locus(mut out, name, loc, cfg)
+    string.push_char(mut out, '\n')
+}
+
+fn emit_label_multi_left(
+    mut out: String,
+    severity: Severity,
+    ls: LabelStyle,
+    underline: Option[LabelStyle],
+    cfg: Config,
+) {
+    match underline {
+        None => string.push_char(mut out, ' '),
+        Some(ul_style) => {
+            emit_styled(
+                mut out,
+                cfg.chars.multi_top,
+                styles_label(cfg.styles, severity, ul_style),
+                cfg,
+            )
+        },
+    }
+    emit_styled(mut out, cfg.chars.multi_left, styles_label(cfg.styles, severity, ls), cfg)
+}
+
+fn emit_label_multi_top_left(mut out: String, severity: Severity, ls: LabelStyle, cfg: Config) {
+    string.push_char(mut out, ' ')
+    emit_styled(mut out, cfg.chars.multi_top_left, styles_label(cfg.styles, severity, ls), cfg)
+}
+
+fn emit_label_multi_bottom_left(mut out: String, severity: Severity, ls: LabelStyle, cfg: Config) {
+    string.push_char(mut out, ' ')
+    emit_styled(mut out, cfg.chars.multi_bottom_left, styles_label(cfg.styles, severity, ls), cfg)
+}
+
+fn emit_inner_gutter_column(
+    mut out: String,
+    severity: Severity,
+    underline: Option[ActiveUnderline],
+    cfg: Config,
+) {
+    match underline {
+        None => string.push(mut out, "  "),
+        Some(ul) => {
+            let st = styles_label(cfg.styles, severity, ul.style)
+            emit_open_style(mut out, st, cfg)
+            match ul.bound {
+                BoundTop => {
+                    string.push(mut out, cfg.chars.multi_top)
+                    string.push(mut out, cfg.chars.multi_top)
+                },
+                BoundBottom => {
+                    string.push(mut out, cfg.chars.multi_bottom)
+                    string.push(mut out, cfg.chars.multi_bottom)
+                },
+            }
+            emit_reset_style(mut out, st, cfg)
+        },
+    }
+}
+
+fn emit_inner_gutter(
+    mut out: String,
+    severity: Severity,
+    num_multi_labels: u64,
+    multi_labels: List[MultiEntry],
+    cfg: Config,
+) {
+    let mut cursor: u64 = 0
+    let mlen = list.len(multi_labels)
+    for col in 0u64 .. num_multi_labels {
+        if cursor < mlen && multi_labels[cursor].index == col {
+            let entry = multi_labels[cursor]
+            match entry.kind {
+                Left
+                    | Bottom(
+                        _,
+                        _,
+                    ) => emit_label_multi_left(mut out, severity, entry.style, None, cfg),
+                Top(_) => string.push(mut out, "  "),
+            }
+            cursor += 1
+        } else {
+            string.push(mut out, "  ")
+        }
+    }
+}
+
+fn emit_snippet_empty(
+    mut out: String,
+    outer_padding: u64,
+    severity: Severity,
+    num_multi_labels: u64,
+    multi_labels: List[MultiEntry],
+    cfg: Config,
+) {
+    emit_outer_gutter(mut out, outer_padding)
+    emit_border_left(mut out, cfg)
+    emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
+    string.push_char(mut out, '\n')
+}
+
+fn emit_snippet_break(
+    mut out: String,
+    outer_padding: u64,
+    severity: Severity,
+    num_multi_labels: u64,
+    multi_labels: List[MultiEntry],
+    cfg: Config,
+) {
+    emit_outer_gutter(mut out, outer_padding)
+    emit_border_left_break(mut out, cfg)
+    emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
+    string.push_char(mut out, '\n')
+}
+
+fn emit_snippet_note(mut out: String, outer_padding: u64, message: String, cfg: Config) {
+    let lines = split_note_lines(message)
+    for i in 0u64 .. list.len(lines) {
+        emit_outer_gutter(mut out, outer_padding)
+        if i == 0 {
+            emit_styled(mut out, cfg.chars.note_bullet, cfg.styles.note_bullet, cfg)
+        } else {
+            string.push_char(mut out, ' ')
+        }
+        string.push_char(mut out, ' ')
+        string.push(mut out, maybe_sanitize(lines[i], cfg))
+        string.push_char(mut out, '\n')
+    }
+}
+
+fn emit_snippet_help(mut out: String, outer_padding: u64, message: String, cfg: Config) {
+    let lines = split_note_lines(message)
+    for i in 0u64 .. list.len(lines) {
+        emit_outer_gutter(mut out, outer_padding)
+        if i == 0 {
+            emit_styled(mut out, cfg.chars.note_bullet, cfg.styles.note_bullet, cfg)
+            string.push_char(mut out, ' ')
+            emit_styled(mut out, "help:", cfg.styles.help_label, cfg)
+            string.push_char(mut out, ' ')
+        } else {
+            string.push(mut out, "        ")
+        }
+        string.push(mut out, maybe_sanitize(lines[i], cfg))
+        string.push_char(mut out, '\n')
+    }
+}
+
+fn is_hanging(single_labels: List[SingleLabel], idx: u64, trailing_idx: Option[u64]) -> bool {
+    if string.is_empty(single_labels[idx].message) {
+        return false
+    }
+    match trailing_idx {
+        Some(t) => idx != t,
+        None => true,
+    }
+}
+
+fn emit_caret_pointers(
+    mut out: String,
+    severity: Severity,
+    max_label_start: u64,
+    single_labels: List[SingleLabel],
+    trailing_idx: Option[u64],
+    source: String,
+    stop_before: Option[u64],
+    cfg: Config,
+) {
+    let mut col: u64 = 0
+    let mut at: u64 = 0
+    let slen = list.len(single_labels)
+    while let Some((c, next)) = string.next_scalar(source, at) {
+        if let Some(limit) = stop_before {
+            if at >= limit {
+                break
+            }
+        }
+        let w = char_display_width(c, col, cfg.tab_width)
+        col += w
+        let mut chosen: Option[LabelStyle] = None
+        for i in 0u64 .. slen {
+            if is_hanging(single_labels, i, trailing_idx) {
+                let s = single_labels[i].start
+                if s >= at && s < next {
+                    match chosen {
+                        None => {
+                            chosen = Some(single_labels[i].style)
+                        },
+                        Some(prev) => {
+                            if label_priority(single_labels[i].style) > label_priority(prev) {
+                                chosen = Some(single_labels[i].style)
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        let pad_spaces = match chosen {
+            None => w,
+            Some(ls) => {
+                emit_styled(
+                    mut out,
+                    cfg.chars.pointer_left,
+                    styles_label(cfg.styles, severity, ls),
+                    cfg,
+                )
+                if w > 0 {
+                    w - 1
+                } else {
+                    0
+                }
+            },
+        }
+        if at <= max_label_start && pad_spaces > 0 {
+            string.push_fill(mut out, ' ', pad_spaces)
+        }
+        at = next
+    }
+}
+
+fn emit_label_multi_top_caret(
+    mut out: String,
+    severity: Severity,
+    ls: LabelStyle,
+    source: String,
+    start: u64,
+    cfg: Config,
+) {
+    let st = styles_label(cfg.styles, severity, ls)
+    emit_open_style(mut out, st, cfg)
+    // Cover the 1-space gap between inner gutter and source text when `start` lands inside
+    // the line; at EOL/EOF (`start >= len`), align with the end of the line like codespan.
+    if start < string.byte_len(source) {
+        string.push(mut out, cfg.chars.multi_top)
+    }
+    let mut col: u64 = 0
+    let mut at: u64 = 0
+    while let Some((c, next)) = string.next_scalar(source, at) {
+        if at >= start {
+            break
+        }
+        let w = char_display_width(c, col, cfg.tab_width)
+        col += w
+        for _ in 0u64 .. w {
+            string.push(mut out, cfg.chars.multi_top)
+        }
+        at = next
+    }
+    match ls {
+        Primary => string.push(mut out, cfg.chars.multi_primary_caret_start),
+        Secondary => string.push(mut out, cfg.chars.multi_secondary_caret_start),
+    }
+    emit_reset_style(mut out, st, cfg)
+    string.push_char(mut out, '\n')
+}
+
+fn emit_label_multi_bottom_caret(
+    mut out: String,
+    severity: Severity,
+    ls: LabelStyle,
+    source: String,
+    end_offset: u64,
+    message: String,
+    cfg: Config,
+) {
+    let st = styles_label(cfg.styles, severity, ls)
+    emit_open_style(mut out, st, cfg)
+    let mut col: u64 = 0
+    let mut at: u64 = 0
+    while let Some((c, next)) = string.next_scalar(source, at) {
+        if at >= end_offset {
+            break
+        }
+        let w = char_display_width(c, col, cfg.tab_width)
+        col += w
+        for _ in 0u64 .. w {
+            string.push(mut out, cfg.chars.multi_bottom)
+        }
+        at = next
+    }
+    match ls {
+        Primary => string.push(mut out, cfg.chars.multi_primary_caret_end),
+        Secondary => string.push(mut out, cfg.chars.multi_secondary_caret_end),
+    }
+    if !string.is_empty(message) {
+        string.push_char(mut out, ' ')
+        string.push(mut out, maybe_sanitize(message, cfg))
+    }
+    emit_reset_style(mut out, st, cfg)
+    string.push_char(mut out, '\n')
+}
+
+fn emit_source_char(mut out: String, c: char, w: u64, cfg: Config) {
+    if c == '\t' {
+        string.push_fill(mut out, ' ', w)
+    } else if cfg.sanitize_controls {
+        let mut tmp = string.new()
+        string.push_char(mut tmp, c)
+        string.push(mut out, sanitize_controls(tmp))
+    } else {
+        string.push_char(mut out, c)
+    }
+}
+
+fn emit_snippet_source(
+    mut out: String,
+    outer_padding: u64,
+    line_number: u64,
+    raw_source: String,
+    severity: Severity,
+    single_labels: List[SingleLabel],
+    num_multi_labels: u64,
+    multi_labels: List[MultiEntry],
+    cfg: Config,
+) {
+    let source = trim_line_end(raw_source)
+    let lead_ws = leading_whitespace_bytes(source)
+    let mlen = list.len(multi_labels)
+    let slen = list.len(single_labels)
+    let primary_st = styles_label(cfg.styles, severity, Primary)
+
+    // 1. Source line itself.
+    emit_outer_gutter_number(mut out, line_number, outer_padding, cfg)
+    emit_border_left(mut out, cfg)
+
+    let mut mcursor: u64 = 0
+    for col in 0u64 .. num_multi_labels {
+        if mcursor < mlen && multi_labels[mcursor].index == col {
+            let entry = multi_labels[mcursor]
+            match entry.kind {
+                Top(start) => if start <= lead_ws {
+                    emit_label_multi_top_left(mut out, severity, entry.style, cfg)
+                } else {
+                    string.push(mut out, "  ")
+                },
+                Left
+                    | Bottom(
+                        _,
+                        _,
+                    ) => emit_label_multi_left(mut out, severity, entry.style, None, cfg),
+            }
+            mcursor += 1
+        } else {
+            string.push(mut out, "  ")
+        }
+    }
+
+    string.push_char(mut out, ' ')
+    let mut in_primary = false
+    let mut col: u64 = 0
+    let mut at: u64 = 0
+    while let Some((c, next)) = string.next_scalar(source, at) {
+        let w = char_display_width(c, col, cfg.tab_width)
+        col += w
+
+        let mut is_primary = false
+        for i in 0u64 .. slen {
+            if single_labels[i].style == Primary
+                && is_overlapping(single_labels[i].start, single_labels[i].end, at, next) {
+                is_primary = true
+                break
+            }
+        }
+        if !is_primary {
+            for i in 0u64 .. mlen {
+                if multi_labels[i].style == Primary {
+                    let hit = match multi_labels[i].kind {
+                        Top(start) => at >= start,
+                        Left => true,
+                        Bottom(end_off, _) => next <= end_off,
+                    }
+                    if hit {
+                        is_primary = true
+                        break
+                    }
+                }
+            }
+        }
+
+        if is_primary && !in_primary {
+            emit_open_style(mut out, primary_st, cfg)
+            in_primary = true
+        } else if !is_primary && in_primary {
+            emit_reset_style(mut out, primary_st, cfg)
+            in_primary = false
+        }
+
+        emit_source_char(mut out, c, w, cfg)
+        at = next
+    }
+    if in_primary {
+        emit_reset_style(mut out, primary_st, cfg)
+    }
+    string.push_char(mut out, '\n')
+
+    // 2. Single-line labels underneath source.
+    if slen > 0 {
+        let mut num_messages: u64 = 0
+        let mut max_label_start: u64 = 0
+        let mut max_label_end: u64 = 0
+        let mut trailing_idx: Option[u64] = None
+
+        for i in 0u64 .. slen {
+            let lbl = single_labels[i]
+            if !string.is_empty(lbl.message) {
+                num_messages += 1
+            }
+            max_label_start = max_u64(max_label_start, lbl.start)
+            max_label_end = max_u64(max_label_end, lbl.end)
+            if lbl.end == max_label_end {
+                if string.is_empty(lbl.message) {
+                    trailing_idx = None
+                } else {
+                    trailing_idx = Some(i)
+                }
+            }
+        }
+
+        if let Some(t_idx) = trailing_idx {
+            let t_start = single_labels[t_idx].start
+            let t_end = single_labels[t_idx].end
+            for i in 0u64 .. slen {
+                if i != t_idx
+                    && is_overlapping(
+                        t_start,
+                        t_end,
+                        single_labels[i].start,
+                        single_labels[i].end,
+                    ) {
+                    trailing_idx = None
+                    break
+                }
+            }
+        }
+
+        // Caret line.
+        emit_outer_gutter(mut out, outer_padding)
+        emit_border_left(mut out, cfg)
+        emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
+        string.push_char(mut out, ' ')
+
+        let mut prev_style: Option[LabelStyle] = None
+        let mut ccol: u64 = 0
+        let mut cat: u64 = 0
+        let src_bytes = string.byte_len(source)
+        while let Some((c, next)) = string.next_scalar(source, cat) {
+            let w = char_display_width(c, ccol, cfg.tab_width)
+            ccol += w
+            let mut cur_style: Option[LabelStyle] = None
+            for i in 0u64 .. slen {
+                if is_overlapping(single_labels[i].start, single_labels[i].end, cat, next) {
+                    match cur_style {
+                        None => {
+                            cur_style = Some(single_labels[i].style)
+                        },
+                        Some(p) => {
+                            if label_priority(single_labels[i].style) > label_priority(p) {
+                                cur_style = Some(single_labels[i].style)
+                            }
+                        },
+                    }
+                }
+            }
+
+            if prev_style != cur_style {
+                if let Some(ps) = prev_style {
+                    emit_reset_style(mut out, styles_label(cfg.styles, severity, ps), cfg)
+                }
+                if let Some(cs) = cur_style {
+                    emit_open_style(mut out, styles_label(cfg.styles, severity, cs), cfg)
+                }
+            }
+
+            match cur_style {
+                Some(Primary) => for _ in 0u64 .. w {
+                    string.push(mut out, cfg.chars.single_primary_caret)
+                },
+                Some(Secondary) => for _ in 0u64 .. w {
+                    string.push(mut out, cfg.chars.single_secondary_caret)
+                },
+                None => if cat < max_label_end {
+                    string.push_fill(mut out, ' ', w)
+                },
+            }
+
+            prev_style = cur_style
+            cat = next
+        }
+
+        // Placeholder column at end of line for EOF / EOL carets.
+        let mut eof_style: Option[LabelStyle] = None
+        for i in 0u64 .. slen {
+            if is_overlapping(
+                single_labels[i].start,
+                single_labels[i].end,
+                src_bytes,
+                src_bytes + 1,
+            ) {
+                match eof_style {
+                    None => {
+                        eof_style = Some(single_labels[i].style)
+                    },
+                    Some(p) => {
+                        if label_priority(single_labels[i].style) > label_priority(p) {
+                            eof_style = Some(single_labels[i].style)
+                        }
+                    },
+                }
+            }
+        }
+        if prev_style != eof_style {
+            if let Some(ps) = prev_style {
+                emit_reset_style(mut out, styles_label(cfg.styles, severity, ps), cfg)
+            }
+            if let Some(cs) = eof_style {
+                emit_open_style(mut out, styles_label(cfg.styles, severity, cs), cfg)
+            }
+        }
+        match eof_style {
+            Some(Primary) => string.push(mut out, cfg.chars.single_primary_caret),
+            Some(Secondary) => string.push(mut out, cfg.chars.single_secondary_caret),
+            None => if src_bytes < max_label_end {
+                string.push_char(mut out, ' ')
+            },
+        }
+        if let Some(cs) = eof_style {
+            emit_reset_style(mut out, styles_label(cfg.styles, severity, cs), cfg)
+        }
+
+        if let Some(t_idx) = trailing_idx {
+            string.push_char(mut out, ' ')
+            emit_styled(
+                mut out,
+                maybe_sanitize(single_labels[t_idx].message, cfg),
+                styles_label(cfg.styles, severity, single_labels[t_idx].style),
+                cfg,
+            )
+        }
+        string.push_char(mut out, '\n')
+
+        // Hanging messages.
+        let trailing_count: u64 = if option.is_some(trailing_idx) {
+            1
+        } else {
+            0
+        }
+        if num_messages > trailing_count {
+            emit_outer_gutter(mut out, outer_padding)
+            emit_border_left(mut out, cfg)
+            emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
+            string.push_char(mut out, ' ')
+            emit_caret_pointers(
+                mut out,
+                severity,
+                max_label_start,
+                single_labels,
+                trailing_idx,
+                source,
+                None,
+                cfg,
+            )
+            string.push_char(mut out, '\n')
+
+            let mut rev = slen
+            while rev > 0 {
+                rev -= 1
+                if !is_hanging(single_labels, rev, trailing_idx) {
+                    continue
+                }
+                emit_outer_gutter(mut out, outer_padding)
+                emit_border_left(mut out, cfg)
+                emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
+                string.push_char(mut out, ' ')
+                emit_caret_pointers(
+                    mut out,
+                    severity,
+                    max_label_start,
+                    single_labels,
+                    trailing_idx,
+                    source,
+                    Some(single_labels[rev].start),
+                    cfg,
+                )
+                emit_styled(
+                    mut out,
+                    maybe_sanitize(single_labels[rev].message, cfg),
+                    styles_label(cfg.styles, severity, single_labels[rev].style),
+                    cfg,
+                )
+                string.push_char(mut out, '\n')
+            }
+        }
+    }
+
+    // 3. Multi-line top/bottom carets underneath source.
+    for mi in 0u64 .. mlen {
+        let entry = multi_labels[mi]
+        let mut is_bottom = false
+        let mut target_offset: u64 = 0
+        let mut bottom_msg = string.new()
+        match entry.kind {
+            Left => continue,
+            Top(start) => {
+                if start <= lead_ws {
+                    continue
+                }
+                target_offset = start
+            },
+            Bottom(end_off, msg) => {
+                is_bottom = true
+                target_offset = end_off
+                bottom_msg = string.from(msg)
+            },
+        }
+
+        emit_outer_gutter(mut out, outer_padding)
+        emit_border_left(mut out, cfg)
+
+        let mut underline: Option[ActiveUnderline] = None
+        let mut kcursor: u64 = 0
+        for col in 0u64 .. num_multi_labels {
+            if kcursor < mlen && multi_labels[kcursor].index == col {
+                let cur = multi_labels[kcursor]
+                let ul_ls = match underline {
+                    Some(u) => Some(u.style),
+                    None => None,
+                }
+                match cur.kind {
+                    Left => emit_label_multi_left(mut out, severity, cur.style, ul_ls, cfg),
+                    Top(_) => if mi > kcursor {
+                        emit_label_multi_left(mut out, severity, cur.style, ul_ls, cfg)
+                    } else if mi == kcursor {
+                        underline = Some(ActiveUnderline(style: cur.style, bound: BoundTop))
+                        emit_label_multi_top_left(mut out, severity, entry.style, cfg)
+                    } else {
+                        emit_inner_gutter_column(mut out, severity, underline, cfg)
+                    },
+                    Bottom(_, _) => if mi < kcursor {
+                        emit_label_multi_left(mut out, severity, cur.style, ul_ls, cfg)
+                    } else if mi == kcursor {
+                        underline = Some(ActiveUnderline(style: cur.style, bound: BoundBottom))
+                        emit_label_multi_bottom_left(mut out, severity, entry.style, cfg)
+                    } else {
+                        emit_inner_gutter_column(mut out, severity, underline, cfg)
+                    },
+                }
+                kcursor += 1
+            } else {
+                emit_inner_gutter_column(mut out, severity, underline, cfg)
+            }
+        }
+
+        if is_bottom {
+            emit_label_multi_bottom_caret(
+                mut out,
+                severity,
+                entry.style,
+                source,
+                target_offset,
+                bottom_msg,
+                cfg,
+            )
+        } else {
+            emit_label_multi_top_caret(mut out, severity, entry.style, source, target_offset, cfg)
+        }
+    }
+}
+
+fn emit_suggestion_preview(
+    mut out: String,
+    outer_padding: u64,
+    files: SourceMap,
+    sug: Suggestion,
+    cfg: Config,
+) {
+    let Some(file) = list.get(files.files, sug.file_id) else {
+        return
+    }
+    if string.is_empty(sug.message) {
+        emit_snippet_help(mut out, outer_padding, "try this replacement", cfg)
+    } else {
+        emit_snippet_help(mut out, outer_padding, sug.message, cfg)
+    }
+
+    let total = string.byte_len(file.source)
+    let clamped = clamp_span(sug.span, total)
+    let start = std.string.floor_boundary(file.source, clamped.start)
+    let raw_end = std.string.floor_boundary(file.source, clamped.end)
+    let end = max_u64(start, raw_end)
+
+    let start_line_idx = file_line_index(file, start)
+    let end_line_idx = file_line_index(file, end)
+    let start_range = option.unwrap(file_line_range(file, start_line_idx))
+    let end_range = option.unwrap(file_line_range(file, end_line_idx))
+    let end_trimmed = trim_line_end(string.slice(file.source, end_range.start, end_range.end))
+    let end_trimmed_abs = end_range.start + string.byte_len(end_trimmed)
+
+    let prefix = string.slice(file.source, start_range.start, min_u64(start, start_range.end))
+    let suffix = if end < end_trimmed_abs {
+        string.slice(file.source, end, end_trimmed_abs)
+    } else {
+        ""
+    }
+
+    let rep_has_newline = std.string.contains(sug.replacement, "\n")
+        || std.string.contains(sug.replacement, "\r")
+
+    emit_outer_gutter(mut out, outer_padding)
+    emit_border_left(mut out, cfg)
+    string.push_char(mut out, '\n')
+
+    if start_line_idx == end_line_idx && !rep_has_newline {
+        // Single-line replacement preview with inline highlight and underline.
+        emit_outer_gutter_number(mut out, start_line_idx + 1, outer_padding, cfg)
+        emit_border_left(mut out, cfg)
+        string.push_char(mut out, ' ')
+
+        let mut col: u64 = 0
+        let mut at: u64 = 0
+        while let Some((c, next)) = string.next_scalar(prefix, at) {
+            let w = char_display_width(c, col, cfg.tab_width)
+            col += w
+            emit_source_char(mut out, c, w, cfg)
+            at = next
+        }
+        let prefix_width = col
+
+        let mut rep_width: u64 = 0
+        let mut rat: u64 = 0
+        emit_open_style(mut out, cfg.styles.suggestion_add, cfg)
+        while let Some((c, next)) = string.next_scalar(sug.replacement, rat) {
+            let w = char_display_width(c, col, cfg.tab_width)
+            col += w
+            rep_width += w
+            emit_source_char(mut out, c, w, cfg)
+            rat = next
+        }
+        emit_reset_style(mut out, cfg.styles.suggestion_add, cfg)
+
+        let mut sat: u64 = 0
+        while let Some((c, next)) = string.next_scalar(suffix, sat) {
+            let w = char_display_width(c, col, cfg.tab_width)
+            col += w
+            emit_source_char(mut out, c, w, cfg)
+            sat = next
+        }
+        string.push_char(mut out, '\n')
+
+        // Caret line underneath the replacement.
+        emit_outer_gutter(mut out, outer_padding)
+        emit_border_left(mut out, cfg)
+        string.push_char(mut out, ' ')
+        string.push_fill(mut out, ' ', prefix_width)
+        if rep_width > 0 {
+            let marker = if start == end {
+                '+'
+            } else {
+                '~'
+            }
+            let mut carets = string.new()
+            string.push_fill(mut carets, marker, rep_width)
+            emit_styled(mut out, carets, cfg.styles.suggestion_add, cfg)
+        } else {
+            emit_styled(mut out, "-", cfg.styles.suggestion_remove, cfg)
+        }
+        string.push_char(mut out, '\n')
+    } else {
+        // Multi-line replacement preview.
+        let mut combined = string.from(prefix)
+        string.push(mut combined, sug.replacement)
+        string.push(mut combined, suffix)
+        let preview_lines = split_note_lines(combined)
+        for i in 0u64 .. list.len(preview_lines) {
+            emit_outer_gutter_number(mut out, start_line_idx + 1 + i, outer_padding, cfg)
+            emit_border_left(mut out, cfg)
+            string.push_char(mut out, ' ')
+            emit_styled(
+                mut out,
+                maybe_sanitize(preview_lines[i], cfg),
+                cfg.styles.suggestion_add,
+                cfg,
+            )
+            string.push_char(mut out, '\n')
+        }
+    }
+}
+
+fn find_or_insert_line(
+    mut lf: LabeledFile,
+    line_idx: u64,
+    line_range: Span,
+    line_number: u64,
+) -> u64 {
+    let n = list.len(lf.lines)
+    let mut low: u64 = 0
+    let mut high: u64 = n
+    while low < high {
+        let mid = (low + high) / 2
+        let cur = lf.lines[mid].line_index
+        if cur < line_idx {
+            low = mid + 1
+        } else if cur > line_idx {
+            high = mid
+        } else {
+            return mid
+        }
+    }
+    std.list.insert(
+        mut lf.lines,
+        low,
+        SnippetLine(
+            line_index: line_idx,
+            line_number: line_number,
+            range: line_range,
+            single_labels: list.new(),
+            multi_labels: list.new(),
+            must_render: false,
+        ),
+    )
+    low
+}
+
+fn find_line_pos(lf: LabeledFile, line_idx: u64) -> Option[u64] {
+    let mut low: u64 = 0
+    let mut high = list.len(lf.lines)
+    while low < high {
+        let mid = (low + high) / 2
+        let cur = lf.lines[mid].line_index
+        if cur < line_idx {
+            low = mid + 1
+        } else if cur > line_idx {
+            high = mid
+        } else {
+            return Some(mid)
+        }
+    }
+    None
+}
+
+fn insert_single_label(mut labels: List[SingleLabel], take item: SingleLabel) {
+    // Lower-bound by (start, end) so equal ranges sit in reverse insertion order,
+    // which prints them in original diagnostic order during reverse hanging iteration.
+    let mut pos: u64 = 0
+    let n = list.len(labels)
+    while pos < n {
+        let cur = labels[pos]
+        if cur.start > item.start || (cur.start == item.start && cur.end >= item.end) {
+            break
+        }
+        pos += 1
+    }
+    std.list.insert(mut labels, pos, take item)
+}
+
+fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Config) {
+    let mut labeled_files: List[LabeledFile] = list.new()
+    let mut outer_padding: u64 = 0
+
+    for lbl in diag.labels {
+        let Some(file) = list.get(files.files, lbl.file_id) else {
+            continue
+        }
+        let clamped = clamp_span(lbl.span, string.byte_len(file.source))
+        let start_line_idx = file_line_index(file, clamped.start)
+        let start_line_num = start_line_idx + 1
+        let start_line_range = option.unwrap(file_line_range(file, start_line_idx))
+        let end_line_idx = file_line_index(file, clamped.end)
+        let end_line_num = end_line_idx + 1
+        let end_line_range = option.unwrap(file_line_range(file, end_line_idx))
+
+        outer_padding = max_u64(outer_padding, count_digits(start_line_num))
+        outer_padding = max_u64(outer_padding, count_digits(end_line_num))
+
+        let mut file_pos = list.len(labeled_files)
+        for fi in 0u64 .. list.len(labeled_files) {
+            if labeled_files[fi].file_id == lbl.file_id {
+                file_pos = fi
+                break
+            }
+        }
+        if file_pos == list.len(labeled_files) {
+            list.push(
+                mut labeled_files,
+                LabeledFile(
+                    file_id: lbl.file_id,
+                    start: clamped.start,
+                    name: string.from(file.name),
+                    location: file_location(file, clamped.start),
+                    num_multi_labels: 0,
+                    lines: list.new(),
+                    max_label_style: lbl.style,
+                ),
+            )
+        } else {
+            let is_higher = labeled_files[file_pos].max_label_style == Secondary
+                && lbl.style == Primary
+            let is_earlier = labeled_files[file_pos].max_label_style == lbl.style
+                && clamped.start < labeled_files[file_pos].start
+            if is_higher || is_earlier {
+                labeled_files[file_pos].start = clamped.start
+                labeled_files[file_pos].location = file_location(file, clamped.start)
+                labeled_files[file_pos].max_label_style = lbl.style
+            }
+        }
+
+        // Context lines before label.
+        for offset in 1u64 .. cfg.before_label_lines + 1 {
+            if offset > start_line_idx {
+                break
+            }
+            let ctx_idx = start_line_idx - offset
+            if let Some(ctx_range) = file_line_range(file, ctx_idx) {
+                let ctx_num = ctx_idx + 1
+                outer_padding = max_u64(outer_padding, count_digits(ctx_num))
+                let lpos = find_or_insert_line(
+                    mut labeled_files[file_pos],
+                    ctx_idx,
+                    ctx_range,
+                    ctx_num,
+                )
+                labeled_files[file_pos].lines[lpos].must_render = true
+            } else {
+                break
+            }
+        }
+
+        // Context lines after label.
+        for offset in 1u64 .. cfg.after_label_lines + 1 {
+            let ctx_idx = end_line_idx + offset
+            if let Some(ctx_range) = file_line_range(file, ctx_idx) {
+                let ctx_num = ctx_idx + 1
+                outer_padding = max_u64(outer_padding, count_digits(ctx_num))
+                let lpos = find_or_insert_line(
+                    mut labeled_files[file_pos],
+                    ctx_idx,
+                    ctx_range,
+                    ctx_num,
+                )
+                labeled_files[file_pos].lines[lpos].must_render = true
+            } else {
+                break
+            }
+        }
+
+        if start_line_idx == end_line_idx {
+            let label_start = clamped.start - start_line_range.start
+            let label_end = max_u64(clamped.end - start_line_range.start, label_start + 1)
+            let lpos = find_or_insert_line(
+                mut labeled_files[file_pos],
+                start_line_idx,
+                start_line_range,
+                start_line_num,
+            )
+            insert_single_label(
+                mut labeled_files[file_pos].lines[lpos].single_labels,
+                SingleLabel(
+                    style: lbl.style,
+                    start: label_start,
+                    end: label_end,
+                    message: string.from(lbl.message),
+                ),
+            )
+            labeled_files[file_pos].lines[lpos].must_render = true
+        } else {
+            let label_index = labeled_files[file_pos].num_multi_labels
+            labeled_files[file_pos].num_multi_labels += 1
+
+            let label_start = clamped.start - start_line_range.start
+            let start_pos = find_or_insert_line(
+                mut labeled_files[file_pos],
+                start_line_idx,
+                start_line_range,
+                start_line_num,
+            )
+            list.push(
+                mut labeled_files[file_pos].lines[start_pos].multi_labels,
+                MultiEntry(index: label_index, style: lbl.style, kind: Top(label_start)),
+            )
+            labeled_files[file_pos].lines[start_pos].must_render = true
+
+            for line_idx in start_line_idx + 1 .. end_line_idx {
+                let lrange = option.unwrap(file_line_range(file, line_idx))
+                let lnum = line_idx + 1
+                outer_padding = max_u64(outer_padding, count_digits(lnum))
+                let mid_pos = find_or_insert_line(
+                    mut labeled_files[file_pos],
+                    line_idx,
+                    lrange,
+                    lnum,
+                )
+                list.push(
+                    mut labeled_files[file_pos].lines[mid_pos].multi_labels,
+                    MultiEntry(index: label_index, style: lbl.style, kind: Left),
+                )
+                if line_idx - start_line_idx <= cfg.start_context_lines
+                    || end_line_idx - line_idx <= cfg.end_context_lines {
+                    labeled_files[file_pos].lines[mid_pos].must_render = true
+                }
+            }
+
+            let label_end = clamped.end - end_line_range.start
+            let end_pos = find_or_insert_line(
+                mut labeled_files[file_pos],
+                end_line_idx,
+                end_line_range,
+                end_line_num,
+            )
+            list.push(
+                mut labeled_files[file_pos].lines[end_pos].multi_labels,
+                MultiEntry(
+                    index: label_index,
+                    style: lbl.style,
+                    kind: Bottom(label_end, string.from(lbl.message)),
+                ),
+            )
+            labeled_files[file_pos].lines[end_pos].must_render = true
+        }
+    }
+
+    // Account for suggestion line numbers in outer_padding too.
+    for sug in diag.suggestions {
+        if let Some(file) = list.get(files.files, sug.file_id) {
+            let clamped = clamp_span(sug.span, string.byte_len(file.source))
+            let sline = file_line_index(file, clamped.start) + 1
+            let eline = file_line_index(file, clamped.end) + 1
+            outer_padding = max_u64(outer_padding, count_digits(sline))
+            outer_padding = max_u64(outer_padding, count_digits(eline))
+        }
+    }
+
+    emit_header(mut out, None, diag.severity, diag.code, diag.message, cfg)
+
+    let num_files = list.len(labeled_files)
+    let has_trailing = !list.is_empty(diag.notes)
+        || !list.is_empty(diag.help)
+        || !list.is_empty(diag.suggestions)
+
+    for fi in 0u64 .. num_files {
+        let lf = labeled_files[fi]
+        let file = files.files[lf.file_id]
+        let empty_multi: List[MultiEntry] = list.new()
+        let empty_single: List[SingleLabel] = list.new()
+
+        if !list.is_empty(lf.lines) {
+            emit_snippet_start(mut out, outer_padding, lf.name, lf.location, cfg)
+            emit_snippet_empty(
+                mut out,
+                outer_padding,
+                diag.severity,
+                lf.num_multi_labels,
+                empty_multi,
+                cfg,
+            )
+        }
+
+        // Collect indices of lines that must be rendered.
+        let mut visible: List[u64] = list.new()
+        for li in 0u64 .. list.len(lf.lines) {
+            if lf.lines[li].must_render {
+                list.push(mut visible, li)
+            }
+        }
+
+        let vlen = list.len(visible)
+        for vi in 0u64 .. vlen {
+            let line = lf.lines[visible[vi]]
+            let line_src = string.slice(file.source, line.range.start, line.range.end)
+            emit_snippet_source(
+                mut out,
+                outer_padding,
+                line.line_number,
+                line_src,
+                diag.severity,
+                line.single_labels,
+                lf.num_multi_labels,
+                line.multi_labels,
+                cfg,
+            )
+
+            if vi + 1 < vlen {
+                let next_line = lf.lines[visible[vi + 1]]
+                if next_line.line_index > line.line_index {
+                    let gap = next_line.line_index - line.line_index
+                    if gap == 1 {
+                        // Consecutive lines.
+                    } else if gap == 2 {
+                        let mid_idx = line.line_index + 1
+                        let mid_range = option.unwrap(file_line_range(file, mid_idx))
+                        let mid_src = string.slice(file.source, mid_range.start, mid_range.end)
+                        match find_line_pos(lf, mid_idx) {
+                            Some(
+                                pos,
+                            ) => emit_snippet_source(
+                                mut out,
+                                outer_padding,
+                                mid_idx + 1,
+                                mid_src,
+                                diag.severity,
+                                empty_single,
+                                lf.num_multi_labels,
+                                lf.lines[pos].multi_labels,
+                                cfg,
+                            ),
+                            None => emit_snippet_source(
+                                mut out,
+                                outer_padding,
+                                mid_idx + 1,
+                                mid_src,
+                                diag.severity,
+                                empty_single,
+                                lf.num_multi_labels,
+                                empty_multi,
+                                cfg,
+                            ),
+                        }
+                    } else {
+                        emit_snippet_break(
+                            mut out,
+                            outer_padding,
+                            diag.severity,
+                            lf.num_multi_labels,
+                            next_line.multi_labels,
+                            cfg,
+                        )
+                    }
+                }
+            }
+        }
+
+        if fi + 1 < num_files || has_trailing {
+            emit_snippet_empty(
+                mut out,
+                outer_padding,
+                diag.severity,
+                lf.num_multi_labels,
+                empty_multi,
+                cfg,
+            )
+        }
+    }
+
+    for n in diag.notes {
+        emit_snippet_note(mut out, outer_padding, n, cfg)
+    }
+    for h in diag.help {
+        emit_snippet_help(mut out, outer_padding, h, cfg)
+    }
+    for sug in diag.suggestions {
+        emit_suggestion_preview(mut out, outer_padding, files, sug, cfg)
+    }
+    string.push_char(mut out, '\n')
+}
+
+fn render_short_into(
+    mut out: String,
+    files: SourceMap,
+    diag: Diagnostic,
+    show_notes: bool,
+    cfg: Config,
+) {
+    let mut primary_count: u64 = 0
+    for lbl in diag.labels {
+        if lbl.style == Primary {
+            if let Some(file) = list.get(files.files, lbl.file_id) {
+                primary_count += 1
+                let clamped = clamp_span(lbl.span, string.byte_len(file.source))
+                let loc = file_location(file, clamped.start)
+                emit_header(
+                    mut out,
+                    Some((string.from(file.name), loc)),
+                    diag.severity,
+                    diag.code,
+                    diag.message,
+                    cfg,
+                )
+            }
+        }
+    }
+
+    if primary_count == 0 {
+        emit_header(mut out, None, diag.severity, diag.code, diag.message, cfg)
+    }
+
+    if show_notes {
+        for n in diag.notes {
+            emit_snippet_note(mut out, 0, n, cfg)
+        }
+        for h in diag.help {
+            emit_snippet_help(mut out, 0, h, cfg)
+        }
+    }
+}
+
+fn check_file_ids(files: SourceMap, diag: Diagnostic) -> Result[(), DiagError] {
+    let count = list.len(files.files)
+    for lbl in diag.labels {
+        if lbl.file_id >= count {
+            return Error(MissingFile(lbl.file_id))
+        }
+    }
+    for sug in diag.suggestions {
+        if sug.file_id >= count {
+            return Error(MissingFile(sug.file_id))
+        }
+    }
+    Ok(())
+}
+
+/// Renders one diagnostic according to `cfg`. Out-of-bounds spans are clamped
+/// and unknown file IDs are skipped without panicking.
+pub fn render(files: SourceMap, diag: Diagnostic, cfg: Config) -> String {
+    let mut out = string.new()
+    match cfg.display_style {
+        Rich => render_rich_into(mut out, files, diag, cfg),
+        Medium => render_short_into(mut out, files, diag, true, cfg),
+        Short => render_short_into(mut out, files, diag, false, cfg),
+    }
+    out
+}
+
+/// Like `render`, but fails with `MissingFile(id)` if any label or suggestion
+/// references a `file_id` not present in `files`.
+pub fn try_render(files: SourceMap, diag: Diagnostic, cfg: Config) -> Result[String, DiagError] {
+    let _ = check_file_ids(files, diag)?
+    Ok(render(files, diag, cfg))
+}
+
+/// Renders a sequence of diagnostics into one string using `cfg`.
+pub fn render_all(files: SourceMap, diags: List[Diagnostic], cfg: Config) -> String {
+    let mut out = string.new()
+    for d in diags {
+        match cfg.display_style {
+            Rich => render_rich_into(mut out, files, d, cfg),
+            Medium => render_short_into(mut out, files, d, true, cfg),
+            Short => render_short_into(mut out, files, d, false, cfg),
+        }
+    }
+    out
+}
+
+/// Convenience: renders one diagnostic in plain Unicode rich format.
+pub fn render_plain(files: SourceMap, diag: Diagnostic) -> String {
+    render(files, diag, default_config())
+}
+
+/// Convenience: renders one diagnostic in ANSI-colored Unicode rich format.
+pub fn render_ansi(files: SourceMap, diag: Diagnostic) -> String {
+    render(files, diag, ansi_config())
+}
+
+/// Convenience: renders one diagnostic in compact single-line format.
+pub fn render_short(files: SourceMap, diag: Diagnostic) -> String {
+    render(files, diag, short_config())
+}
+
+/// Convenience: renders one diagnostic in medium format (compact header + notes/help).
+pub fn render_medium(files: SourceMap, diag: Diagnostic) -> String {
+    render(files, diag, medium_config())
+}

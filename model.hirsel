@@ -1,0 +1,275 @@
+//! Pure, deterministic source diagnostic rendering for Hirsel tools, compilers, and CLIs.
+//!
+//! Provides O(log N) byte-offset line/column mapping (`SourceFile`, `SourceMap`),
+//! structured diagnostics (`Diagnostic`, `Label`, `Suggestion`, `Severity`),
+//! rich plain-text and ANSI-styled snippet renderers (`render`, `render_ansi`),
+//! compact single-line rendering (`render_short`), and deterministic JSON output (`render_json`).
+
+/// Overall severity of a diagnostic.
+pub type Severity: key = Bug | Error | Warning | Note | Help
+
+/// Whether a source label points to the primary cause or supporting context.
+pub type LabelStyle: key = Primary | Secondary
+
+/// Confidence level of a machine-applicable code replacement suggestion.
+pub type Applicability: key = MachineApplicable | MaybeIncorrect | HasPlaceholders | Unspecified
+
+/// An annotated span within a source file.
+pub type Label: key {
+    style: LabelStyle,
+    file_id: u64,
+    span: Span,
+    message: String,
+}
+
+/// A suggested source replacement with an explanation and applicability tag.
+pub type Suggestion: key {
+    file_id: u64,
+    span: Span,
+    replacement: String,
+    message: String,
+    applicability: Applicability,
+}
+
+/// A structured source diagnostic with severity, optional code, headline message,
+/// source labels, notes, help hints, and replacement suggestions.
+pub type Diagnostic: key {
+    severity: Severity,
+    code: Option[String],
+    message: String,
+    labels: List[Label],
+    notes: List[String],
+    help: List[String],
+    suggestions: List[Suggestion],
+}
+
+/// Error returned by strict `try_render` when a label or suggestion references an unknown file ID.
+pub type DiagError: key = MissingFile(u64)
+
+/// Lowercase display name of a severity (`"bug"`, `"error"`, `"warning"`, `"note"`, `"help"`).
+pub fn severity_name(s: Severity) -> String {
+    match s {
+        Bug => "bug",
+        Error => "error",
+        Warning => "warning",
+        Note => "note",
+        Help => "help",
+    }
+}
+
+/// Numeric priority rank of a severity (`Help < Note < Warning < Error < Bug`).
+pub fn severity_rank(s: Severity) -> u64 {
+    match s {
+        Help => 0,
+        Note => 1,
+        Warning => 2,
+        Error => 3,
+        Bug => 4,
+    }
+}
+
+/// String name of a label style (`"primary"` or `"secondary"`).
+pub fn label_style_name(s: LabelStyle) -> String {
+    match s {
+        Primary => "primary",
+        Secondary => "secondary",
+    }
+}
+
+/// String name of a suggestion applicability tag.
+pub fn applicability_name(a: Applicability) -> String {
+    match a {
+        MachineApplicable => "machine-applicable",
+        MaybeIncorrect => "maybe-incorrect",
+        HasPlaceholders => "has-placeholders",
+        Unspecified => "unspecified",
+    }
+}
+
+/// Creates a label with explicit style, file ID, span, and message.
+pub fn label(style: LabelStyle, file_id: u64, s: Span, message: String) -> Label {
+    Label(style: style, file_id: file_id, span: s, message: string.from(message))
+}
+
+/// Creates a primary label covering `[start, end)` in `file_id`.
+pub fn primary(file_id: u64, start: u64, end: u64, message: String) -> Label {
+    Label(
+        style: Primary,
+        file_id: file_id,
+        span: Span(start: start, end: end),
+        message: string.from(message),
+    )
+}
+
+/// Creates a secondary label covering `[start, end)` in `file_id`.
+pub fn secondary(file_id: u64, start: u64, end: u64, message: String) -> Label {
+    Label(
+        style: Secondary,
+        file_id: file_id,
+        span: Span(start: start, end: end),
+        message: string.from(message),
+    )
+}
+
+/// Creates a replacement suggestion with default `MaybeIncorrect` applicability.
+pub fn suggestion(
+    file_id: u64,
+    start: u64,
+    end: u64,
+    replacement: String,
+    message: String,
+) -> Suggestion {
+    Suggestion(
+        file_id: file_id,
+        span: Span(start: start, end: end),
+        replacement: string.from(replacement),
+        message: string.from(message),
+        applicability: MaybeIncorrect,
+    )
+}
+
+/// Creates a replacement suggestion with an explicit `Applicability`.
+pub fn suggestion_with_applicability(
+    file_id: u64,
+    start: u64,
+    end: u64,
+    replacement: String,
+    message: String,
+    applicability: Applicability,
+) -> Suggestion {
+    Suggestion(
+        file_id: file_id,
+        span: Span(start: start, end: end),
+        replacement: string.from(replacement),
+        message: string.from(message),
+        applicability: applicability,
+    )
+}
+
+/// Creates a diagnostic with the given severity and headline message.
+pub fn diagnostic(severity: Severity, message: String) -> Diagnostic {
+    Diagnostic(
+        severity: severity,
+        code: None,
+        message: string.from(message),
+        labels: list.new(),
+        notes: list.new(),
+        help: list.new(),
+        suggestions: list.new(),
+    )
+}
+
+/// Creates a `Bug` diagnostic.
+pub fn bug(message: String) -> Diagnostic {
+    diagnostic(Bug, message)
+}
+
+/// Creates an `Error` diagnostic.
+pub fn error(message: String) -> Diagnostic {
+    diagnostic(Error, message)
+}
+
+/// Creates a `Warning` diagnostic.
+pub fn warning(message: String) -> Diagnostic {
+    diagnostic(Warning, message)
+}
+
+/// Creates a `Note` diagnostic.
+pub fn note(message: String) -> Diagnostic {
+    diagnostic(Note, message)
+}
+
+/// Creates a `Help` diagnostic.
+pub fn help(message: String) -> Diagnostic {
+    diagnostic(Help, message)
+}
+
+/// Attaches a diagnostic code (e.g. `"E0308"`).
+pub fn with_code(take d: Diagnostic, code: String) -> Diagnostic {
+    let mut out = d
+    out.code = Some(string.from(code))
+    out
+}
+
+/// Appends one source label to `d`.
+pub fn with_label(take d: Diagnostic, take l: Label) -> Diagnostic {
+    let mut out = d
+    list.push(mut out.labels, take l)
+    out
+}
+
+/// Appends multiple source labels to `d`.
+pub fn with_labels(take d: Diagnostic, labels: List[Label]) -> Diagnostic {
+    let mut out = d
+    for l in labels {
+        list.push(mut out.labels, clone(l))
+    }
+    out
+}
+
+/// Appends one note to `d`.
+pub fn with_note(take d: Diagnostic, text: String) -> Diagnostic {
+    let mut out = d
+    list.push(mut out.notes, string.from(text))
+    out
+}
+
+/// Appends multiple notes to `d`.
+pub fn with_notes(take d: Diagnostic, texts: List[String]) -> Diagnostic {
+    let mut out = d
+    for t in texts {
+        list.push(mut out.notes, string.from(t))
+    }
+    out
+}
+
+/// Appends one help hint to `d`.
+pub fn with_help(take d: Diagnostic, text: String) -> Diagnostic {
+    let mut out = d
+    list.push(mut out.help, string.from(text))
+    out
+}
+
+/// Appends multiple help hints to `d`.
+pub fn with_helps(take d: Diagnostic, texts: List[String]) -> Diagnostic {
+    let mut out = d
+    for t in texts {
+        list.push(mut out.help, string.from(t))
+    }
+    out
+}
+
+/// Appends one replacement suggestion to `d`.
+pub fn with_suggestion(take d: Diagnostic, take s: Suggestion) -> Diagnostic {
+    let mut out = d
+    list.push(mut out.suggestions, take s)
+    out
+}
+
+/// Appends multiple replacement suggestions to `d`.
+pub fn with_suggestions(take d: Diagnostic, suggestions: List[Suggestion]) -> Diagnostic {
+    let mut out = d
+    for s in suggestions {
+        list.push(mut out.suggestions, clone(s))
+    }
+    out
+}
+
+/// Applies `s` to `source`, clamping out-of-bounds offsets and aligning to UTF-8
+/// scalar boundaries so this never panics.
+pub fn apply_suggestion(source: String, s: Suggestion) -> String {
+    let total = string.byte_len(source)
+    let clamped = clamp_span(s.span, total)
+    let start = std.string.floor_boundary(source, clamped.start)
+    let raw_end = std.string.floor_boundary(source, clamped.end)
+    let end = if raw_end < start {
+        start
+    } else {
+        raw_end
+    }
+    let mut out = string.with_capacity(start + string.byte_len(s.replacement) + (total - end))
+    string.push(mut out, string.slice(source, 0, start))
+    string.push(mut out, s.replacement)
+    string.push(mut out, string.slice(source, end, total))
+    out
+}

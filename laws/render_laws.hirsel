@@ -1,0 +1,288 @@
+// Laws for ANSI styling, help/suggestion previews, custom ellipsis breaks,
+// control sanitization, out-of-bounds/missing-file safety, and deterministic JSON.
+
+fn strip_ansi(s: String) -> String {
+    let raw = string.as_bytes(s)
+    let n = list.len(raw)
+    let mut out = string.with_capacity(n)
+    let mut i: u64 = 0
+    while i < n {
+        if raw[i] == 0x1b && i + 1 < n && raw[i + 1] == b'[' {
+            i += 2
+            while i < n {
+                let b = raw[i]
+                i += 1
+                if b >= 0x40 && b <= 0x7e {
+                    break
+                }
+            }
+        } else {
+            let Some((c, next)) = string.next_scalar(s, i) else {
+                break
+            }
+            string.push_char(mut out, c)
+            i = next
+        }
+    }
+    out
+}
+
+@test
+fn ansi_strip_matches_plain_and_emits_sgr() -> Result[(), String] {
+    let files = diag.source_map_single("calc.hirsel", "let a = 1\nlet b = a + \"x\"\n")
+    let d = diag.with_suggestion(
+        diag.with_help(
+            diag.with_note(
+                diag.with_labels(
+                    diag.with_code(diag.error("mismatched types"), "E0001"),
+                    [
+                        diag.primary(0, 22, 25, "expected `u64`, found `String`"),
+                        diag.secondary(0, 8, 9, "`a` has type `u64`"),
+                    ],
+                ),
+                "expected type `u64`\n   found type `String`",
+            ),
+            "parse the string or use an integer literal",
+        ),
+        diag.suggestion_with_applicability(
+            0,
+            22,
+            25,
+            "0",
+            "replace with an integer literal",
+            diag.MachineApplicable,
+        ),
+    )
+
+    let plain = diag.render_plain(files, d)
+    let colored = diag.render_ansi(files, d)
+    if !std.string.contains(colored, "\u{1b}[1;91merror[E0001]\u{1b}[0m") {
+        return Error("missing bold bright-red error[E0001] SGR sequence")
+    }
+    if !std.string.contains(colored, "\u{1b}[31m") {
+        return Error("missing red primary label SGR sequence")
+    }
+    if !std.string.contains(colored, "\u{1b}[36m") {
+        return Error("missing cyan border/secondary SGR sequence")
+    }
+    if !std.string.contains(colored, "\u{1b}[32m") {
+        return Error("missing green suggestion SGR sequence")
+    }
+    if strip_ansi(colored) != plain {
+        return Error("stripping ANSI escapes from render_ansi did not match render_plain")
+    }
+
+    // paint() directly
+    let st = diag.Style(fg: Some(diag.Yellow), bold: true, dim: false, underline: true)
+    if diag.paint("warn", st, diag.Always) != "\u{1b}[1;4;33mwarn\u{1b}[0m" {
+        return Error("paint Always mismatch")
+    }
+    if diag.paint("warn", st, diag.Never) != "warn" {
+        return Error("paint Never mismatch")
+    }
+    if diag.paint("raw", diag.plain_style(), diag.Always) != "raw" {
+        return Error("paint plain_style should emit no SGR")
+    }
+    Ok(())
+}
+
+@test
+fn help_and_suggestion_previews() -> Result[(), String] {
+    let files = diag.source_map_single("main.hirsel", "let x = foo(\n    1\n)\n")
+    let d_rep = diag.with_suggestion(
+        diag.with_help(
+            diag.with_label(
+                diag.error("unknown function `foo`"),
+                diag.primary(0, 8, 11, "not found"),
+            ),
+            "did you mean `bar`?\ncheck your imports",
+        ),
+        diag.suggestion(0, 8, 11, "bar", "rename to `bar`"),
+    )
+    let out = diag.render_plain(files, d_rep)
+    let mut want = string.from("error: unknown function `foo`\n")
+    string.push(mut want, "  ┌─ main.hirsel:1:9\n")
+    string.push(mut want, "  │\n")
+    string.push(mut want, "1 │ let x = foo(\n")
+    string.push(mut want, "  │         ^^^ not found\n")
+    string.push(mut want, "  │\n")
+    string.push(mut want, "  = help: did you mean `bar`?\n")
+    string.push(mut want, "          check your imports\n")
+    string.push(mut want, "  = help: rename to `bar`\n")
+    string.push(mut want, "  │\n")
+    string.push(mut want, "1 │ let x = bar(\n")
+    string.push(mut want, "  │         ~~~\n\n")
+    if out != want {
+        return Error("help/suggestion mismatch:\n--- GOT ---\n\(out)--- WANT ---\n\(want)")
+    }
+
+    // Insertion (+) and deletion (-) suggestions.
+    let f_ins = diag.source_map_single("a.hirsel", "let x = 1\n")
+    let d_ins = diag.with_suggestion(
+        diag.warning("missing semicolon"),
+        diag.suggestion(0, 9, 9, ";", "insert `;`"),
+    )
+    let out_ins = diag.render_plain(f_ins, d_ins)
+    if !std.string.contains(out_ins, "1 │ let x = 1;\n  │          +\n") {
+        return Error("insertion preview mismatch: \(out_ins)")
+    }
+
+    let d_del = diag.with_suggestion(
+        diag.warning("extra token"),
+        diag.suggestion(0, 8, 9, "", "remove `1`"),
+    )
+    let out_del = diag.render_plain(f_ins, d_del)
+    if !std.string.contains(out_del, "1 │ let x = \n  │         -\n") {
+        return Error("deletion preview mismatch: \(out_del)")
+    }
+    Ok(())
+}
+
+@test
+fn custom_ellipsis_break_and_sanitization() -> Result[(), String] {
+    let src = "line1\nline2\nline3\nline4\nline5\n"
+    let files = diag.source_map_single("gap.hirsel", src)
+    let d = diag.with_labels(
+        diag.error("far apart"),
+        [diag.secondary(0, 0, 5, "first"), diag.primary(0, 24, 29, "last")],
+    )
+    let mut cfg = diag.default_config()
+    cfg.chars.source_border_left_break = "..."
+    let out = diag.render(files, d, cfg)
+    if !std.string.contains(out, "  ...\n") {
+        return Error("expected custom `...` ellipsis break in output:\n\(out)")
+    }
+
+    // Control sanitization enabled.
+    let evil_files = diag.source_map_single(
+        "evil\u{1b}[31m.hirsel",
+        "let x = \"\u{1b}[31m\u{202e}hi\"\n",
+    )
+    let evil_diag = diag.with_label(
+        diag.error("bad \u{1b}[2Jmsg"),
+        diag.primary(0, 8, 22, "escaped \rlabel"),
+    )
+    let mut san_cfg = diag.default_config()
+    san_cfg.sanitize_controls = true
+    let san_out = diag.render(evil_files, evil_diag, san_cfg)
+    if std.string.contains(san_out, "\u{1b}") || std.string.contains(san_out, "\u{202e}") {
+        return Error("sanitized output still contains raw control/bidi sequence")
+    }
+    if !std.string.contains(san_out, "^[[31m") || !std.string.contains(san_out, "<U+202E>") {
+        return Error("sanitized output missing expected visible caret/bidi markers")
+    }
+    Ok(())
+}
+
+@test
+fn out_of_bounds_clamping_and_try_render() -> Result[(), String] {
+    let files = diag.source_map_single("tiny.hirsel", "ab")
+    let oob_diag = diag.with_suggestion(
+        diag.with_labels(
+            diag.error("oob spans"),
+            [diag.primary(0, 500, 999, "way past eof"), diag.secondary(0, 10, 2, "reversed")],
+        ),
+        diag.suggestion(0, 999, 100, "!", "clamped sug"),
+    )
+    let rendered = diag.render_plain(files, oob_diag)
+    if !std.string.contains(rendered, "tiny.hirsel:1:3") {
+        return Error("expected clamped EOF locus 1:3, got:\n\(rendered)")
+    }
+
+    // Empty file with OOB span.
+    let empty = diag.source_map_single("empty.hirsel", "")
+    let ed = diag.with_label(diag.error("empty"), diag.primary(0, 10, 20, "here"))
+    let e_out = diag.render_plain(empty, ed)
+    if !std.string.contains(e_out, "empty.hirsel:1:1") {
+        return Error("expected empty file clamped locus 1:1")
+    }
+
+    // Missing file ID: render skips safely; try_render returns Error(MissingFile(id)).
+    let missing_lbl = diag.with_label(diag.error("missing"), diag.primary(42, 0, 5, "nope"))
+    let _ = diag.render_plain(files, missing_lbl)
+    match diag.try_render(files, missing_lbl, diag.default_config()) {
+        Error(diag.MissingFile(42)) => {},
+        _ => return Error("expected MissingFile(42) for missing label file_id"),
+    }
+
+    let missing_sug = diag.with_suggestion(
+        diag.error("missing sug"),
+        diag.suggestion(7, 0, 1, "x", "fix"),
+    )
+    match diag.try_render(files, missing_sug, diag.default_config()) {
+        Error(diag.MissingFile(7)) => {},
+        _ => return Error("expected MissingFile(7) for missing suggestion file_id"),
+    }
+
+    match diag.try_render(files, oob_diag, diag.default_config()) {
+        Ok(_) => {},
+        Error(_) => return Error("try_render should succeed when all file IDs exist"),
+    }
+    Ok(())
+}
+
+@test
+fn deterministic_json_output() -> Result[(), String] {
+    let files = diag.source_map_single("test.hirsel", "let x = \"hi\"\n")
+    let d = diag.with_suggestion(
+        diag.with_help(
+            diag.with_note(
+                diag.with_label(
+                    diag.with_code(diag.error("bad \"quote\"\nline"), "E42"),
+                    diag.primary(0, 8, 12, "string literal"),
+                ),
+                "expected int",
+            ),
+            "use 0",
+        ),
+        diag.suggestion_with_applicability(0, 8, 12, "0", "replace with 0", diag.MachineApplicable),
+    )
+
+    let compact = diag.render_json(files, d, false)
+    let compact2 = diag.render_json(files, d, false)
+    if compact != compact2 {
+        return Error("render_json is not deterministic")
+    }
+    match std.json.size(compact) {
+        Ok(_) => {},
+        Error(_) => return Error("compact JSON is not valid JSON: \(compact)"),
+    }
+
+    let pretty = diag.render_json(files, d, true)
+    match std.json.size(pretty) {
+        Ok(_) => {},
+        Error(_) => return Error("pretty JSON is not valid JSON"),
+    }
+
+    let mut want = string.from(
+        "{\"severity\":\"error\",\"code\":\"E42\",\"message\":\"bad \\\"quote\\\"\\nline\",",
+    )
+    string.push(
+        mut want,
+        "\"primary_location\":{\"file_id\":0,\"file\":\"test.hirsel\",\"line\":1,\"col\":9},",
+    )
+    string.push(
+        mut want,
+        "\"labels\":[{\"style\":\"primary\",\"file_id\":0,\"file\":\"test.hirsel\",\"span\":{\"start\":8,\"end\":12},\"start\":{\"line\":1,\"col\":9},\"end\":{\"line\":1,\"col\":13},\"message\":\"string literal\"}],",
+    )
+    string.push(mut want, "\"notes\":[\"expected int\"],")
+    string.push(mut want, "\"help\":[\"use 0\"],")
+    string.push(
+        mut want,
+        "\"suggestions\":[{\"file_id\":0,\"file\":\"test.hirsel\",\"span\":{\"start\":8,\"end\":12},\"start\":{\"line\":1,\"col\":9},\"end\":{\"line\":1,\"col\":13},\"replacement\":\"0\",\"message\":\"replace with 0\",\"applicability\":\"machine-applicable\"}]}",
+    )
+    if compact != want {
+        return Error("JSON mismatch:\nGOT:  \(compact)\nWANT: \(want)")
+    }
+
+    let arr = diag.render_all_json(files, [d, diag.warning("plain")], false)
+    match std.json.size(arr) {
+        Ok(_) => {},
+        Error(_) => return Error("render_all_json produced invalid JSON"),
+    }
+    if !std.string.contains(arr, "\"code\":null")
+        || !std.string.contains(arr, "\"primary_location\":null") {
+        return Error("expected null code and primary_location for unlocated warning")
+    }
+    Ok(())
+}

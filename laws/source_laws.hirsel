@@ -1,0 +1,185 @@
+// Laws for SourceFile, SourceMap, Span, LineIndex (LF/CRLF/CR), UTF-8 columns, width, and suggestions.
+
+fn expect_eq_u64(what: String, got: u64, want: u64) -> Result[(), String] {
+    if got != want {
+        return Error("\(what): got \(got), want \(want)")
+    }
+    Ok(())
+}
+
+fn expect_eq_str(what: String, got: String, want: String) -> Result[(), String] {
+    if got != want {
+        return Error(
+            "\(what): got `\(diag.sanitize_controls(got))`, want `\(diag.sanitize_controls(want))`",
+        )
+    }
+    Ok(())
+}
+
+@test
+fn unicode_width_and_sanitization() -> Result[(), String] {
+    if diag.WIDE_UNICODE_VERSION != char.UNICODE_VERSION {
+        return Error("WIDE_UNICODE_VERSION does not match char.UNICODE_VERSION")
+    }
+    let _ = expect_eq_u64("ascii a", diag.char_width('a'), 1)?
+    let _ = expect_eq_u64("cjk wide", diag.char_width('路'), 2)?
+    let _ = expect_eq_u64("emoji cow", diag.char_width('🐄'), 2)?
+    let _ = expect_eq_u64("combining acute", diag.char_width('\u{301}'), 0)?
+    let _ = expect_eq_u64("zwsp", diag.char_width('\u{200b}'), 0)?
+    let _ = expect_eq_u64("control bel", diag.char_width('\u{7}'), 0)?
+    let _ = expect_eq_u64("bullet", diag.char_width('∙'), 1)?
+
+    let _ = expect_eq_u64("tab stop 4 at 0", diag.display_width("\t", 4), 4)?
+    let _ = expect_eq_u64("tab stop 4 at 1", diag.display_width("a\tb", 4), 5)?
+    let _ = expect_eq_u64("tab stop 0", diag.display_width("a\tb", 0), 2)?
+    let _ = expect_eq_u64("wide+combining", diag.display_width("\"路濫狼á\u{301}\u{301}\"", 4), 9)?
+
+    let _ = expect_eq_str(
+        "sanitize",
+        diag.sanitize_controls("a\rb\u{1b}[31m\u{7f}\u{202e}x\tn\n"),
+        "a^Mb^[[31m^?<U+202E>x\tn\n",
+    )?
+    Ok(())
+}
+
+fn expect_line(file: diag.SourceFile, idx: u64, want: String) -> Result[(), String] {
+    let Some(line) = diag.file_line_text(file, idx) else {
+        return Error("missing line \(idx)")
+    }
+    expect_eq_str("line \(idx)", string.from(line), want)
+}
+
+@test
+fn line_starts_lf_crlf_cr_and_empty() -> Result[(), String] {
+    // Exact codespan-reporting test vector: "foo\nbar\r\n\nbaz"
+    let f1 = diag.source_file("mixed", "foo\nbar\r\n\nbaz")
+    if f1.line_starts != [0, 4, 9, 10] {
+        return Error("unexpected line_starts for LF/CRLF mix")
+    }
+    let _ = expect_eq_u64("line count", diag.file_line_count(f1), 4)?
+    let _ = expect_line(f1, 0, "foo")?
+    let _ = expect_line(f1, 1, "bar")?
+    let _ = expect_line(f1, 2, "")?
+    let _ = expect_line(f1, 3, "baz")?
+    if option.is_some(diag.file_line_range(f1, 4)) {
+        return Error("line 4 should be None")
+    }
+
+    // Bare CR and mixed CR + CRLF + LF
+    let f2 = diag.source_file("cr", "aa\rbb\r\ncc\ndd\r")
+    if f2.line_starts != [0, 3, 7, 10, 13] {
+        return Error("unexpected line_starts for CR/CRLF/LF mix")
+    }
+    let _ = expect_line(f2, 0, "aa")?
+    let _ = expect_line(f2, 1, "bb")?
+    let _ = expect_line(f2, 2, "cc")?
+    let _ = expect_line(f2, 3, "dd")?
+    let _ = expect_line(f2, 4, "")?
+
+    // Empty file
+    let empty = diag.source_file("empty", "")
+    let _ = expect_eq_u64("empty lines", diag.file_line_count(empty), 1)?
+    let loc0 = diag.file_location(empty, 0)
+    if loc0 != diag.Location(line: 1, col: 1) {
+        return Error("empty file offset 0 should be 1:1")
+    }
+    let loc_oob = diag.file_location(empty, 999)
+    if loc_oob != diag.Location(line: 1, col: 1) {
+        return Error("empty file OOB offset should clamp to 1:1")
+    }
+    Ok(())
+}
+
+@test
+fn utf8_column_index_codespan_vector() -> Result[(), String] {
+    // Exact codespan-reporting doc test vector: "\n\n🗻∈🌏\n\n"
+    let src = "\n\n🗻∈🌏\n\n"
+    let _ = expect_eq_u64("c0", diag.column_index(src, diag.span(0, 1), 0), 0)?
+    let _ = expect_eq_u64("c_before", diag.column_index(src, diag.span(2, 13), 0), 0)?
+    let _ = expect_eq_u64("c2+0", diag.column_index(src, diag.span(2, 13), 2), 0)?
+    let _ = expect_eq_u64("c2+1", diag.column_index(src, diag.span(2, 13), 3), 0)?
+    let _ = expect_eq_u64("c2+4", diag.column_index(src, diag.span(2, 13), 6), 1)?
+    let _ = expect_eq_u64("c2+8", diag.column_index(src, diag.span(2, 13), 10), 2)?
+    let _ = expect_eq_u64("c2+10", diag.column_index(src, diag.span(2, 13), 12), 2)?
+    let _ = expect_eq_u64("c2+11", diag.column_index(src, diag.span(2, 13), 13), 3)?
+    let _ = expect_eq_u64("c2+12", diag.column_index(src, diag.span(2, 13), 14), 3)?
+    Ok(())
+}
+
+@test
+fn binary_search_large_file_and_clamping() -> Result[(), String] {
+    let mut src = string.new()
+    for i in 0u64 .. 300 {
+        string.push(mut src, "line_\(i)\n")
+    }
+    let f = diag.source_file("big.hirsel", src)
+    let _ = expect_eq_u64("line count", diag.file_line_count(f), 301)?
+    for i in 0u64 .. 300 {
+        let start = f.line_starts[i]
+        let loc = diag.file_location(f, start)
+        if loc != diag.Location(line: i + 1, col: 1) {
+            return Error("wrong start loc at line \(i)")
+        }
+        let loc_mid = diag.file_location(f, start + 3)
+        if loc_mid != diag.Location(line: i + 1, col: 4) {
+            return Error("wrong mid loc at line \(i)")
+        }
+    }
+    // EOF and past-EOF clamp to last empty line (301:1).
+    let total = string.byte_len(f.source)
+    if diag.file_location(f, total) != diag.Location(line: 301, col: 1) {
+        return Error("EOF should be 301:1")
+    }
+    if diag.file_location(f, total + 10000) != diag.Location(line: 301, col: 1) {
+        return Error("past-EOF should clamp to 301:1")
+    }
+
+    // Span helpers and clamping.
+    let s1 = diag.span(10, 20)
+    let s2 = diag.span(5, 15)
+    let merged = diag.span_merge(s1, s2)
+    if merged != diag.span(5, 20) {
+        return Error("span_merge mismatch")
+    }
+    let _ = expect_eq_u64("span_len", diag.span_len(s1), 10)?
+    if !diag.span_is_empty(diag.empty_span(4)) {
+        return Error("empty_span should be empty")
+    }
+    if diag.clamp_span(diag.span(50, 10), 25) != diag.span(25, 25) {
+        return Error("OOB reversed clamp mismatch")
+    }
+    if diag.clamp_span(diag.span(15, 5), 25) != diag.span(15, 15) {
+        return Error("in-bounds reversed clamp mismatch")
+    }
+    Ok(())
+}
+
+@test
+fn source_map_and_apply_suggestion() -> Result[(), String] {
+    let mut files = diag.source_map_new()
+    let id0 = diag.source_map_add(mut files, "a.hirsel", "let x = 1\n")
+    let id1 = diag.source_map_add(mut files, "b.hirsel", "fn main() {}\n")
+    let _ = expect_eq_u64("id0", id0, 0)?
+    let _ = expect_eq_u64("id1", id1, 1)?
+    let _ = expect_eq_u64("len", diag.source_map_len(files), 2)?
+    if option.is_some(diag.location(files, 99, 0)) {
+        return Error("missing file should return None")
+    }
+    let Some((s_loc, e_loc)) = diag.span_locations(files, id0, diag.span(4, 9)) else {
+        return Error("expected span locations")
+    }
+    if s_loc != diag.Location(line: 1, col: 5) || e_loc != diag.Location(line: 1, col: 10) {
+        return Error("unexpected span locations")
+    }
+
+    // apply_suggestion: normal, insertion, deletion, and mid-UTF-8 clamping.
+    let s_rep = diag.suggestion(id0, 8, 9, "42", "use 42")
+    let _ = expect_eq_str("replace", diag.apply_suggestion("let x = 1\n", s_rep), "let x = 42\n")?
+    let s_ins = diag.suggestion(id0, 9, 9, " + 1", "add one")
+    let _ = expect_eq_str("insert", diag.apply_suggestion("let x = 1\n", s_ins), "let x = 1 + 1\n")?
+    let s_del = diag.suggestion(id0, 4, 6, "", "delete x ")
+    let _ = expect_eq_str("delete", diag.apply_suggestion("let x = 1\n", s_del), "let = 1\n")?
+    let s_mid = diag.suggestion(id0, 1, 3, "X", "mid utf8")
+    let _ = expect_eq_str("mid utf8 safe", diag.apply_suggestion("🐄a", s_mid), "X🐄a")?
+    Ok(())
+}

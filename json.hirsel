@@ -1,0 +1,313 @@
+// Deterministic structured JSON rendering for diagnostics.
+
+fn write_location_json(w: std.json.Writer, mut out: String, depth: u64, loc: Location) {
+    std.json.object(
+        w,
+        mut out,
+        depth,
+        fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
+            std.json.field_u64(w, mut out, mut items, "line", loc.line)
+            std.json.field_u64(w, mut out, mut items, "col", loc.col)
+        },
+    )
+}
+
+fn write_span_json(w: std.json.Writer, mut out: String, depth: u64, s: Span) {
+    std.json.object(
+        w,
+        mut out,
+        depth,
+        fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
+            std.json.field_u64(w, mut out, mut items, "start", s.start)
+            std.json.field_u64(w, mut out, mut items, "end", s.end)
+        },
+    )
+}
+
+fn find_primary_locus(files: SourceMap, diag: Diagnostic) -> Option[(u64, String, Location)] {
+    let mut best_found = false
+    let mut best_style = Secondary
+    let mut best_start: u64 = 0
+    let mut best_file_id: u64 = 0
+    let mut best_name = string.new()
+    let mut best_loc = Location(line: 1, col: 1)
+    for lbl in diag.labels {
+        let Some(file) = list.get(files.files, lbl.file_id) else {
+            continue
+        }
+        let clamped = clamp_span(lbl.span, string.byte_len(file.source))
+        let better = if !best_found {
+            true
+        } else if best_style == Secondary && lbl.style == Primary {
+            true
+        } else if best_style == lbl.style && clamped.start < best_start {
+            true
+        } else {
+            false
+        }
+        if better {
+            best_found = true
+            best_style = lbl.style
+            best_start = clamped.start
+            best_file_id = lbl.file_id
+            best_name = string.from(file.name)
+            best_loc = file_location(file, clamped.start)
+        }
+    }
+    if best_found {
+        Some((best_file_id, best_name, best_loc))
+    } else {
+        None
+    }
+}
+
+fn write_diagnostic_json(
+    w: std.json.Writer,
+    mut out: String,
+    depth: u64,
+    files: SourceMap,
+    diag: Diagnostic,
+) {
+    std.json.object(
+        w,
+        mut out,
+        depth,
+        fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
+            std.json.field_string(w, mut out, mut items, "severity", severity_name(diag.severity))
+            match diag.code {
+                Some(c) => if !string.is_empty(c) {
+                    std.json.field_string(w, mut out, mut items, "code", c)
+                } else {
+                    std.json.write_member(w, mut out, mut items, "code")
+                    std.json.write_null(w, mut out)
+                },
+                None => {
+                    std.json.write_member(w, mut out, mut items, "code")
+                    std.json.write_null(w, mut out)
+                },
+            }
+            std.json.field_string(w, mut out, mut items, "message", diag.message)
+
+            std.json.write_member(w, mut out, mut items, "primary_location")
+            match find_primary_locus(files, diag) {
+                Some((fid, fname, loc)) => {
+                    std.json.object(
+                        w,
+                        mut out,
+                        items.depth,
+                        fn(w: std.json.Writer, mut out: String, mut pitems: std.json.Items) {
+                            std.json.field_u64(w, mut out, mut pitems, "file_id", fid)
+                            std.json.field_string(w, mut out, mut pitems, "file", fname)
+                            std.json.field_u64(w, mut out, mut pitems, "line", loc.line)
+                            std.json.field_u64(w, mut out, mut pitems, "col", loc.col)
+                        },
+                    )
+                },
+                None => std.json.write_null(w, mut out),
+            }
+
+            std.json.write_member(w, mut out, mut items, "labels")
+            std.json.array(
+                w,
+                mut out,
+                items.depth,
+                fn(w: std.json.Writer, mut out: String, mut litems: std.json.Items) {
+                    for lbl in diag.labels {
+                        std.json.element(w, mut out, mut litems)
+                        std.json.object(
+                            w,
+                            mut out,
+                            litems.depth,
+                            fn(w: std.json.Writer, mut out: String, mut fitems: std.json.Items) {
+                                std.json.field_string(
+                                    w,
+                                    mut out,
+                                    mut fitems,
+                                    "style",
+                                    label_style_name(lbl.style),
+                                )
+                                std.json.field_u64(w, mut out, mut fitems, "file_id", lbl.file_id)
+                                match list.get(files.files, lbl.file_id) {
+                                    Some(file) => {
+                                        let clamped = clamp_span(
+                                            lbl.span,
+                                            string.byte_len(file.source),
+                                        )
+                                        let start_loc = file_location(file, clamped.start)
+                                        let end_loc = file_location(file, clamped.end)
+                                        std.json.field_string(
+                                            w,
+                                            mut out,
+                                            mut fitems,
+                                            "file",
+                                            file.name,
+                                        )
+                                        std.json.write_member(w, mut out, mut fitems, "span")
+                                        write_span_json(w, mut out, fitems.depth, clamped)
+                                        std.json.write_member(w, mut out, mut fitems, "start")
+                                        write_location_json(w, mut out, fitems.depth, start_loc)
+                                        std.json.write_member(w, mut out, mut fitems, "end")
+                                        write_location_json(w, mut out, fitems.depth, end_loc)
+                                    },
+                                    None => {
+                                        std.json.write_member(w, mut out, mut fitems, "file")
+                                        std.json.write_null(w, mut out)
+                                        std.json.write_member(w, mut out, mut fitems, "span")
+                                        write_span_json(w, mut out, fitems.depth, lbl.span)
+                                        std.json.write_member(w, mut out, mut fitems, "start")
+                                        std.json.write_null(w, mut out)
+                                        std.json.write_member(w, mut out, mut fitems, "end")
+                                        std.json.write_null(w, mut out)
+                                    },
+                                }
+                                std.json.field_string(
+                                    w,
+                                    mut out,
+                                    mut fitems,
+                                    "message",
+                                    lbl.message,
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+
+            std.json.write_member(w, mut out, mut items, "notes")
+            std.json.array(
+                w,
+                mut out,
+                items.depth,
+                fn(w: std.json.Writer, mut out: String, mut nitems: std.json.Items) {
+                    for n in diag.notes {
+                        std.json.element(w, mut out, mut nitems)
+                        std.json.write_string_value(w, mut out, n)
+                    }
+                },
+            )
+
+            std.json.write_member(w, mut out, mut items, "help")
+            std.json.array(
+                w,
+                mut out,
+                items.depth,
+                fn(w: std.json.Writer, mut out: String, mut hitems: std.json.Items) {
+                    for h in diag.help {
+                        std.json.element(w, mut out, mut hitems)
+                        std.json.write_string_value(w, mut out, h)
+                    }
+                },
+            )
+
+            std.json.write_member(w, mut out, mut items, "suggestions")
+            std.json.array(
+                w,
+                mut out,
+                items.depth,
+                fn(w: std.json.Writer, mut out: String, mut sitems: std.json.Items) {
+                    for sug in diag.suggestions {
+                        std.json.element(w, mut out, mut sitems)
+                        std.json.object(
+                            w,
+                            mut out,
+                            sitems.depth,
+                            fn(w: std.json.Writer, mut out: String, mut fitems: std.json.Items) {
+                                std.json.field_u64(w, mut out, mut fitems, "file_id", sug.file_id)
+                                match list.get(files.files, sug.file_id) {
+                                    Some(file) => {
+                                        let clamped = clamp_span(
+                                            sug.span,
+                                            string.byte_len(file.source),
+                                        )
+                                        let start_loc = file_location(file, clamped.start)
+                                        let end_loc = file_location(file, clamped.end)
+                                        std.json.field_string(
+                                            w,
+                                            mut out,
+                                            mut fitems,
+                                            "file",
+                                            file.name,
+                                        )
+                                        std.json.write_member(w, mut out, mut fitems, "span")
+                                        write_span_json(w, mut out, fitems.depth, clamped)
+                                        std.json.write_member(w, mut out, mut fitems, "start")
+                                        write_location_json(w, mut out, fitems.depth, start_loc)
+                                        std.json.write_member(w, mut out, mut fitems, "end")
+                                        write_location_json(w, mut out, fitems.depth, end_loc)
+                                    },
+                                    None => {
+                                        std.json.write_member(w, mut out, mut fitems, "file")
+                                        std.json.write_null(w, mut out)
+                                        std.json.write_member(w, mut out, mut fitems, "span")
+                                        write_span_json(w, mut out, fitems.depth, sug.span)
+                                        std.json.write_member(w, mut out, mut fitems, "start")
+                                        std.json.write_null(w, mut out)
+                                        std.json.write_member(w, mut out, mut fitems, "end")
+                                        std.json.write_null(w, mut out)
+                                    },
+                                }
+                                std.json.field_string(
+                                    w,
+                                    mut out,
+                                    mut fitems,
+                                    "replacement",
+                                    sug.replacement,
+                                )
+                                std.json.field_string(
+                                    w,
+                                    mut out,
+                                    mut fitems,
+                                    "message",
+                                    sug.message,
+                                )
+                                std.json.field_string(
+                                    w,
+                                    mut out,
+                                    mut fitems,
+                                    "applicability",
+                                    applicability_name(sug.applicability),
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+        },
+    )
+}
+
+/// Renders one diagnostic as a deterministic JSON object (compact or two-space pretty).
+pub fn render_json(files: SourceMap, diag: Diagnostic, pretty: bool) -> String {
+    let mut out = string.new()
+    std.json.write(
+        mut out,
+        pretty,
+        fn(w: std.json.Writer, mut out: String) {
+            write_diagnostic_json(w, mut out, 0, files, diag)
+        },
+    )
+    out
+}
+
+/// Renders a list of diagnostics as a deterministic JSON array.
+pub fn render_all_json(files: SourceMap, diags: List[Diagnostic], pretty: bool) -> String {
+    let mut out = string.new()
+    std.json.write(
+        mut out,
+        pretty,
+        fn(w: std.json.Writer, mut out: String) {
+            std.json.array(
+                w,
+                mut out,
+                0,
+                fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
+                    for d in diags {
+                        std.json.element(w, mut out, mut items)
+                        write_diagnostic_json(w, mut out, items.depth, files, d)
+                    }
+                },
+            )
+        },
+    )
+    out
+}
