@@ -63,7 +63,7 @@ let json = diag.render_json(files, d, false)
 ```sh
 hirsel fmt --check .
 hirsel check .
-hirsel test . --rerun
+hirsel test . --all --rerun
 hirsel pack .
 ```
 
