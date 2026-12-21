@@ -1,0 +1,883 @@
+// Every codespan-reporting term snapshot (tests/term.rs and tests/snapshots at
+// b56329354ce0ecbe4afe7c85f7b76417678a5ef8, Apache-2.0), compared verbatim under
+// insta's normalization. Color snapshots are written by codespan's ColorBuffer
+// as `{fg:Red bold bright}` tags; both sides reduce to styled runs before comparing.
+
+type Fixture: key =
+    FxEmpty
+    | FxSameLine
+    | FxOverlapping
+    | FxMessage
+    | FxMessageAndNotes
+    | FxMessageErrorcode
+    | FxEmptyRanges
+    | FxSameRanges
+    | FxMultifile
+    | FxFizzBuzz
+    | FxMultilineOverlapping
+    | FxTabbed
+    | FxTabColumns
+    | FxUnicode
+    | FxUnicodeSpans
+    | FxPositionIndicator
+    | FxMultilineOmit
+    | FxSurroundingLines
+
+type Variant: key =
+    RichColor
+    | MediumColor
+    | ShortColor
+    | RichNoColor
+    | MediumNoColor
+    | ShortNoColor
+    | RichAsciiNoColor
+    | TabWidth(u64)
+
+type Snap {
+    name: String,
+    fixture: Fixture,
+    variant: Variant,
+    want: String,
+}
+
+fn nat_source() -> String {
+    let mut s = string.from("module Data.Nat where\n\n")
+    string.push(mut s, "data Nat : Type where\n    zero : Nat\n    succ : Nat → Nat\n\n")
+    string.push(mut s, "{-# BUILTIN NATRAL Nat #-}\n\ninfixl 6 _+_ _-_\n\n")
+    string.push(
+        mut s,
+        "_+_ : Nat → Nat → Nat\nzero    + n₂ = n₂\nsucc n₁ + n₂ = succ (n₁ + n₂)\n\n",
+    )
+    string.push(mut s, "_-_ : Nat → Nat → Nat\nn₁      - zero    = n₁\n")
+    string.push(mut s, "zero    - succ n₂ = zero\nsucc n₁ - succ n₂ = n₁ - n₂\n")
+    s
+}
+
+fn fizz_buzz_source() -> String {
+    let mut s = string.from("module FizzBuzz where\n\n")
+    string.push(mut s, "fizz₁ : Nat → String\nfizz₁ num = case (mod num 5) (mod num 3) of\n")
+    string.push(
+        mut s,
+        "    0 0 => \"FizzBuzz\"\n    0 _ => \"Fizz\"\n    _ 0 => \"Buzz\"\n    _ _ => num\n\n",
+    )
+    string.push(mut s, "fizz₂ : Nat → String\nfizz₂ num =\n    case (mod num 5) (mod num 3) of\n")
+    string.push(mut s, "        0 0 => \"FizzBuzz\"\n        0 _ => \"Fizz\"\n")
+    string.push(mut s, "        _ 0 => \"Buzz\"\n        _ _ => num\n")
+    s
+}
+
+fn no_send_source() -> String {
+    let mut s = string.from(
+        "use std::thread;\nuse std::rc::Rc;\n\n#[derive(Debug)]\nstruct Port<T>(Rc<T>);\n\n",
+    )
+    string.push(
+        mut s,
+        "fn main() {\n    #[derive(Debug)]\n    struct Foo {\n        _x: Port<()>,\n    }\n\n",
+    )
+    string.push(mut s, "    impl Drop for Foo {\n        fn drop(&mut self) {}\n    }\n\n")
+    string.push(
+        mut s,
+        "    fn foo(x: Port<()>) -> Foo {\n        Foo {\n            _x: x\n        }\n    }\n\n",
+    )
+    string.push(mut s, "    let x = foo(Port(Rc::new(())));\n\n    thread::spawn(move|| {\n")
+    string.push(mut s, "        let y = x;\n        println!(\"{:?}\", y);\n    });\n}\n")
+    s
+}
+
+fn abi_notes() -> String {
+    let mut s = string.from("valid ABIs:\n")
+    let abis: List[
+        String,
+    ] = [
+        "aapcs",
+        "amdgpu-kernel",
+        "C",
+        "cdecl",
+        "efiapi",
+        "fastcall",
+        "msp430-interrupt",
+        "platform-intrinsic",
+        "ptx-kernel",
+        "Rust",
+        "rust-call",
+        "rust-intrinsic",
+        "stdcall",
+        "system",
+        "sysv64",
+        "thiscall",
+        "unadjusted",
+        "vectorcall",
+        "win64",
+        "x86-interrupt",
+    ]
+    for a in abis {
+        string.push(mut s, "  - \(a)\n")
+    }
+    s
+}
+
+fn fixture_data(fx: Fixture) -> (diag.SourceMap, List[diag.Diagnostic]) {
+    match fx {
+        FxEmpty => (
+            diag.source_map_new(),
+            [
+                diag.bug(""),
+                diag.error(""),
+                diag.warning(""),
+                diag.note(""),
+                diag.help(""),
+                diag.bug(""),
+            ],
+        ),
+        FxSameLine => {
+            let files = diag.source_map_single(
+                "one_line.rs",
+                "fn main() {\n    let mut v = vec![Some(\"foo\"), Some(\"bar\")];\n    v.push(v.pop().unwrap());\n}\n",
+            )
+            (
+                files,
+                [
+                    diag.with_labels(
+                        diag.with_code(
+                            diag.error("cannot borrow `v` as mutable more than once at a time"),
+                            "E0499",
+                        ),
+                        [
+                            diag.primary(0, 71, 72, "second mutable borrow occurs here"),
+                            diag.secondary(0, 64, 65, "first borrow later used by call"),
+                            diag.secondary(0, 66, 70, "first mutable borrow occurs here"),
+                        ],
+                    ),
+                    diag.with_note(
+                        diag.error("aborting due to previous error"),
+                        "For more information about this error, try `rustc --explain E0499`.",
+                    ),
+                ],
+            )
+        },
+        FxOverlapping => {
+            let mut files = diag.source_map_new()
+            let f1 = diag.source_map_add(
+                mut files,
+                "nested_impl_trait.rs",
+                "use std::fmt::Debug;\n\nfn fine(x: impl Into<u32>) -> impl Into<u32> { x }\n\nfn bad_in_ret_position(x: impl Into<u32>) -> impl Into<impl Debug> { x }\n",
+            )
+            let f2 = diag.source_map_add(
+                mut files,
+                "typeck_type_placeholder_item.rs",
+                "fn fn_test1() -> _ { 5 }\nfn fn_test2(x: i32) -> (_, _) { (x, x) }\n",
+            )
+            let f3 = diag.source_map_add(
+                mut files,
+                "libstd/thread/mod.rs",
+                "#[stable(feature = \"rust1\", since = \"1.0.0\")]\npub fn spawn<F, T>(self, f: F) -> io::Result<JoinHandle<T>>\nwhere\n    F: FnOnce() -> T,\n    F: Send + 'static,\n    T: Send + 'static,\n{\n    unsafe { self.spawn_unchecked(f) }\n}\n",
+            )
+            let f4 = diag.source_map_add(mut files, "no_send_res_ports.rs", no_send_source())
+            let closure = "[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]"
+            let placeholder =
+                "the type placeholder `_` is not allowed within types on item signatures"
+            (
+                files,
+                [
+                    diag.with_labels(
+                        diag.with_code(diag.error("nested `impl Trait` is not allowed"), "E0666"),
+                        [
+                            diag.primary(f1, 129, 139, "nested `impl Trait` here"),
+                            diag.secondary(f1, 119, 140, "outer `impl Trait`"),
+                        ],
+                    ),
+                    diag.with_labels(
+                        diag.with_code(diag.error(placeholder), "E0121"),
+                        [
+                            diag.primary(f2, 17, 18, "not allowed in type signatures"),
+                            diag.secondary(
+                                f2,
+                                17,
+                                18,
+                                "help: replace with the correct return type: `i32`",
+                            ),
+                        ],
+                    ),
+                    diag.with_labels(
+                        diag.with_code(diag.error(placeholder), "E0121"),
+                        [
+                            diag.primary(f2, 49, 50, "not allowed in type signatures"),
+                            diag.primary(f2, 52, 53, "not allowed in type signatures"),
+                            diag.secondary(
+                                f2,
+                                48,
+                                54,
+                                "help: replace with the correct return type: `(i32, i32)`",
+                            ),
+                        ],
+                    ),
+                    diag.with_notes(
+                        diag.with_labels(
+                            diag.with_code(
+                                diag.error(
+                                    "`std::rc::Rc<()>` cannot be sent between threads safely",
+                                ),
+                                "E0277",
+                            ),
+                            [
+                                diag.primary(
+                                    f4,
+                                    339,
+                                    352,
+                                    "`std::rc::Rc<()>` cannot be sent between threads safely",
+                                ),
+                                diag.secondary(f4, 353, 416, "within this `\(closure)`"),
+                                diag.secondary(
+                                    f3,
+                                    141,
+                                    145,
+                                    "required by this bound in `std::thread::spawn`",
+                                ),
+                            ],
+                        ),
+                        [
+                            "help: within `\(closure)`, the trait `std::marker::Send` is not implemented for `std::rc::Rc<()>`",
+                            "note: required because it appears within the type `Port<()>`",
+                            "note: required because it appears within the type `main::Foo`", "note: required because it appears within the type `\(closure)`",
+                        ],
+                    ),
+                    diag.with_notes(
+                        diag.error("aborting due 5 previous errors"),
+                        [
+                            "Some errors have detailed explanations: E0121, E0277, E0666.",
+                            "For more information about an error, try `rustc --explain E0121`.",
+                        ],
+                    ),
+                ],
+            )
+        },
+        FxMessage => (
+            diag.source_map_new(),
+            [
+                diag.error("a message"),
+                diag.warning("a message"),
+                diag.note("a message"),
+                diag.help("a message"),
+            ],
+        ),
+        FxMessageAndNotes => (
+            diag.source_map_new(),
+            [
+                diag.with_note(diag.error("a message"), "a note"),
+                diag.with_note(diag.warning("a message"), "a note"),
+                diag.with_note(diag.note("a message"), "a note"),
+                diag.with_note(diag.help("a message"), "a note"),
+            ],
+        ),
+        FxMessageErrorcode => {
+            let lost = "where did my errorcode go?"
+            (
+                diag.source_map_new(),
+                [
+                    diag.with_code(diag.error("a message"), "E0001"),
+                    diag.with_code(diag.warning("a message"), "W001"),
+                    diag.with_code(diag.note("a message"), "N0815"),
+                    diag.with_code(diag.help("a message"), "H4711"),
+                    diag.with_code(diag.error(lost), ""),
+                    diag.with_code(diag.warning(lost), ""),
+                    diag.with_code(diag.note(lost), ""),
+                    diag.with_code(diag.help(lost), ""),
+                ],
+            )
+        },
+        FxEmptyRanges => {
+            let src = "Hello world!\nBye world!\n   "
+            let eof = string.byte_len(src)
+            (
+                diag.source_map_single("hello", src),
+                [
+                    diag.with_label(diag.note("middle"), diag.primary(0, 6, 6, "middle")),
+                    diag.with_label(
+                        diag.note("end of line"),
+                        diag.primary(0, 12, 12, "end of line"),
+                    ),
+                    diag.with_label(
+                        diag.note("end of line"),
+                        diag.primary(0, 23, 23, "end of line"),
+                    ),
+                    diag.with_label(
+                        diag.note("end of file"),
+                        diag.primary(0, eof, eof, "end of file"),
+                    ),
+                ],
+            )
+        },
+        FxSameRanges => (
+            diag.source_map_single("same_range", "::S { }"),
+            [
+                diag.with_labels(
+                    diag.error("Unexpected token"),
+                    [
+                        diag.primary(0, 4, 4, "Unexpected '{'"),
+                        diag.secondary(0, 4, 4, "Expected '('"),
+                    ],
+                ),
+            ],
+        ),
+        FxMultifile => {
+            let mut files = diag.source_map_new()
+            let f1 = diag.source_map_add(mut files, "Data/Nat.fun", nat_source())
+            let f2 = diag.source_map_add(
+                mut files,
+                "Test.fun",
+                "module Test where\n\n_ : Nat\n_ = 123 + \"hello\"\n",
+            )
+            (
+                files,
+                [
+                    diag.with_note(
+                        diag.with_label(
+                            diag.error("unknown builtin: `NATRAL`"),
+                            diag.primary(f1, 96, 102, "unknown builtin"),
+                        ),
+                        "there is a builtin with a similar name: `NATURAL`",
+                    ),
+                    diag.with_note(
+                        diag.with_label(
+                            diag.warning("unused parameter pattern: `n₂`"),
+                            diag.primary(f1, 285, 289, "unused parameter"),
+                        ),
+                        "consider using a wildcard pattern: `_`",
+                    ),
+                    diag.with_note(
+                        diag.with_labels(
+                            diag.with_code(
+                                diag.error("unexpected type in application of `_+_`"),
+                                "E0001",
+                            ),
+                            [
+                                diag.primary(f2, 37, 44, "expected `Nat`, found `String`"),
+                                diag.secondary(f1, 130, 155, "based on the definition of `_+_`"),
+                            ],
+                        ),
+                        "expected type `Nat`\n   found type `String`\n",
+                    ),
+                ],
+            )
+        },
+        FxFizzBuzz => {
+            let clauses = "`case` clauses have incompatible types"
+            let found = "this is found to be of type `String`"
+            let note = "expected type `String`\n   found type `Nat`\n"
+            (
+                diag.source_map_single("FizzBuzz.fun", fizz_buzz_source()),
+                [
+                    diag.with_note(
+                        diag.with_labels(
+                            diag.with_code(diag.error(clauses), "E0308"),
+                            [
+                                diag.primary(0, 163, 166, "expected `String`, found `Nat`"),
+                                diag.secondary(0, 62, 166, clauses),
+                                diag.secondary(0, 41, 47, "expected type `String` found here"),
+                            ],
+                        ),
+                        note,
+                    ),
+                    diag.with_note(
+                        diag.with_labels(
+                            diag.with_code(diag.error(clauses), "E0308"),
+                            [
+                                diag.primary(0, 328, 331, "expected `String`, found `Nat`"),
+                                diag.secondary(0, 211, 331, clauses),
+                                diag.secondary(0, 258, 268, found),
+                                diag.secondary(0, 284, 290, found),
+                                diag.secondary(0, 306, 312, found),
+                                diag.secondary(0, 186, 192, "expected type `String` found here"),
+                            ],
+                        ),
+                        note,
+                    ),
+                ],
+            )
+        },
+        FxMultilineOverlapping => {
+            let mut src = string.from(
+                "        match line_index.compare(self.last_line_index()) {\n",
+            )
+            string.push(
+                mut src,
+                "            Ordering::Less => Ok(self.line_starts()[line_index.to_usize()]),\n",
+            )
+            string.push(mut src, "            Ordering::Equal => Ok(self.source_span().end()),\n")
+            string.push(mut src, "            Ordering::Greater => LineIndexOutOfBoundsError {\n")
+            string.push(mut src, "                given: line_index,\n")
+            string.push(mut src, "                max: self.last_line_index(),\n")
+            string.push(mut src, "            },\n        }")
+            let found = "this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`"
+            (
+                diag.source_map_single("codespan/src/file.rs", src),
+                [
+                    diag.with_note(
+                        diag.with_labels(
+                            diag.with_code(
+                                diag.error("match arms have incompatible types"),
+                                "E0308",
+                            ),
+                            [
+                                diag.secondary(0, 89, 134, found),
+                                diag.primary(
+                                    0,
+                                    230,
+                                    351,
+                                    "expected enum `Result`, found struct `LineIndexOutOfBoundsError`",
+                                ),
+                                diag.secondary(0, 8, 362, "`match` arms have incompatible types"),
+                                diag.secondary(0, 167, 195, found),
+                            ],
+                        ),
+                        "expected type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n   found type `LineIndexOutOfBoundsError`\n",
+                    ),
+                ],
+            )
+        },
+        FxTabbed => (
+            diag.source_map_single(
+                "tabbed",
+                "Entity:\n\tArmament:\n\t\tWeapon: DogJaw\n\t\tReloadingCondition:\tattack-cooldown\n\tFoo: Bar",
+            ),
+            [
+                diag.with_label(
+                    diag.warning("unknown weapon `DogJaw`"),
+                    diag.primary(0, 29, 35, "the weapon"),
+                ),
+                diag.with_label(
+                    diag.warning("unknown condition `attack-cooldown`"),
+                    diag.primary(0, 58, 73, "the condition"),
+                ),
+                diag.with_label(
+                    diag.warning("unknown field `Foo`"),
+                    diag.primary(0, 75, 78, "the field"),
+                ),
+            ],
+        ),
+        FxTabColumns => {
+            let src =
+                "\thello\n∙\thello\n∙∙\thello\n∙∙∙\thello\n∙∙∙∙\thello\n∙∙∙∙∙\thello\n∙∙∙∙∙∙\thello"
+            let mut labels: List[diag.Label] = list.new()
+            let mut pos: u64 = 0
+            while let Some(at) = string.find(src, pos, "hello") {
+                list.push(mut labels, diag.primary(0, at, at + 5, ""))
+                pos = at + 5
+            }
+            (
+                diag.source_map_single("tab_columns", src),
+                [diag.with_labels(diag.warning("tab test"), labels)],
+            )
+        },
+        FxUnicode => {
+            let prefix = "extern "
+            let abi = "\"路濫狼á\u{301}\u{301}\""
+            let start = string.byte_len(prefix)
+            (
+                diag.source_map_single("unicode.rs", "\(prefix)\(abi) fn foo() {}"),
+                [
+                    diag.with_note(
+                        diag.with_label(
+                            diag.with_code(
+                                diag.error("invalid ABI: found `路濫狼á\u{301}\u{301}`"),
+                                "E0703",
+                            ),
+                            diag.primary(0, start, start + string.byte_len(abi), "invalid ABI"),
+                        ),
+                        abi_notes(),
+                    ),
+                    diag.with_note(
+                        diag.error("aborting due to previous error"),
+                        "For more information about this error, try `rustc --explain E0703`.",
+                    ),
+                ],
+            )
+        },
+        FxUnicodeSpans => {
+            let cow = string.byte_len("🐄")
+            let cow_moon = string.byte_len("🐄🌑")
+            let cow_moon_cow = string.byte_len("🐄🌑🐄")
+            (
+                diag.source_map_single("moon_jump.rs", "🐄🌑🐄🌒🐄🌓🐄🌔🐄🌕🐄🌖🐄🌗🐄🌘🐄"),
+                [
+                    diag.with_label(
+                        diag.with_code(diag.error("cow may not jump during new moon."), "E01"),
+                        diag.primary(0, 1, cow - 1, "Invalid jump"),
+                    ),
+                    diag.with_label(
+                        diag.note("invalid unicode range"),
+                        diag.secondary(0, 1, cow, "Cow range does not start at boundary."),
+                    ),
+                    diag.with_label(
+                        diag.note("invalid unicode range"),
+                        diag.secondary(
+                            0,
+                            cow_moon,
+                            cow_moon_cow - 1,
+                            "Cow range does not end at boundary.",
+                        ),
+                    ),
+                    diag.with_label(
+                        diag.note("invalid unicode range"),
+                        diag.secondary(
+                            0,
+                            1,
+                            cow_moon_cow - 1,
+                            "Cow does not start or end at boundary.",
+                        ),
+                    ),
+                ],
+            )
+        },
+        FxPositionIndicator => (
+            diag.source_map_single(
+                "tests/main.js",
+                "\"use strict\";\nlet zero=0;\nfunction foo() {\n  \"use strict\";\n  one=1;\n}",
+            ),
+            [
+                diag.with_labels(
+                    diag.with_code(
+                        diag.warning(
+                            "The strict mode declaration in the body of function `foo` is redundant, as the outer scope is already in strict mode",
+                        ),
+                        "ParserWarning",
+                    ),
+                    [
+                        diag.primary(0, 45, 57, "This strict mode declaration is redundant"),
+                        diag.secondary(0, 0, 12, "Strict mode is first declared here"),
+                    ],
+                ),
+            ],
+        ),
+        FxMultilineOmit => {
+            let mut files = diag.source_map_new()
+            let f1 = diag.source_map_add(
+                mut files,
+                "empty_if_comments.lua",
+                "elseif 3 then\n\n\n\n\n\n\n\n\nelse",
+            )
+            let f2 = diag.source_map_add(
+                mut files,
+                "src/lib.rs",
+                "fn main() {\n    1\n    + 1\n    + 1\n    + 1\n    + 1\n    +1\n    + 1\n    + 1\n    + 1\n}",
+            )
+            (
+                files,
+                [
+                    diag.with_labels(
+                        diag.with_code(diag.error("empty elseif block"), "empty_if"),
+                        [
+                            diag.primary(f1, 0, 23, ""),
+                            diag.secondary(f1, 15, 21, "content should be in here"),
+                        ],
+                    ),
+                    diag.with_note(
+                        diag.with_labels(
+                            diag.with_code(diag.error("mismatched types"), "E0308"),
+                            [
+                                diag.primary(f2, 17, 80, "expected (), found integer"),
+                                diag.secondary(f2, 55, 55, "missing whitespace"),
+                            ],
+                        ),
+                        "note:\texpected type `()`\n\tfound type `{integer}`",
+                    ),
+                ],
+            )
+        },
+        FxSurroundingLines => (
+            diag.source_map_single(
+                "surroundingLines.fun",
+                "#[foo]\nfn main() {\n    println!(\n        \"{}\",\n        Foo\n    );\n}\n\nstruct Foo",
+            ),
+            [
+                diag.with_label(
+                    diag.error("Unknown attribute macro"),
+                    diag.primary(0, 2, 5, "No attribute macro `foo` known"),
+                ),
+                diag.with_labels(
+                    diag.error("Missing argument for format"),
+                    [
+                        diag.primary(
+                            0,
+                            55,
+                            58,
+                            "No instance of std::fmt::Display exists for type Foo",
+                        ),
+                        diag.secondary(0, 42, 44, "Unable to use `{}`-directive to display `Foo`"),
+                    ],
+                ),
+                diag.with_label(
+                    diag.error("Syntax error"),
+                    diag.primary(0, 79, 79, "Missing a semicolon"),
+                ),
+            ],
+        ),
+    }
+}
+
+fn snapshot_config(fx: Fixture, v: Variant) -> diag.Config {
+    let mut cfg = diag.default_config()
+    if fx == FxMultilineOmit {
+        cfg.start_context_lines = 2
+        cfg.end_context_lines = 1
+    }
+    if fx == FxSurroundingLines {
+        cfg.before_label_lines = 2
+        cfg.after_label_lines = 1
+    }
+    match v {
+        RichColor => {
+            cfg.color = diag.Always
+        },
+        MediumColor => {
+            cfg.color = diag.Always
+            cfg.display_style = diag.Medium
+        },
+        ShortColor => {
+            cfg.color = diag.Always
+            cfg.display_style = diag.Short
+        },
+        RichNoColor => {},
+        MediumNoColor => {
+            cfg.display_style = diag.Medium
+        },
+        ShortNoColor => {
+            cfg.display_style = diag.Short
+        },
+        RichAsciiNoColor => {
+            cfg.chars = diag.chars_ascii()
+        },
+        TabWidth(w) => {
+            cfg.tab_width = w
+        },
+    }
+    cfg
+}
+
+fn is_color(v: Variant) -> bool {
+    v == RichColor || v == MediumColor || v == ShortColor
+}
+
+// insta compares snapshots with leading newlines and trailing whitespace trimmed.
+fn insta_normalize(s: String) -> String {
+    let raw = string.as_bytes(s)
+    let mut lo: u64 = 0
+    let mut hi = list.len(raw)
+    while lo < hi && (raw[lo] == b'\n' || raw[lo] == b'\r') {
+        lo += 1
+    }
+    while hi > lo
+        && (
+            raw[hi - 1] == b' '
+                || raw[hi - 1] == b'\n'
+                || raw[hi - 1] == b'\r'
+                || raw[hi - 1] == b'\t'
+        ) {
+        hi -= 1
+    }
+    string.from(string.slice(s, lo, hi))
+}
+
+type Pen: key {
+    fg: u64,
+    bold: bool,
+    dim: bool,
+    underline: bool,
+}
+
+fn plain_pen() -> Pen {
+    Pen(fg: 0, bold: false, dim: false, underline: false)
+}
+
+// Styled runs as `{fg=91 bold}text`, adjacent equal pens merged and empty runs dropped,
+// so termcolor's spec switches and diag's per-span resets compare by what a terminal shows.
+type RunWriter {
+    out: String,
+    pen: Pen,
+    open: bool,
+}
+
+fn run_text(mut w: RunWriter, pen: Pen, text: String) {
+    if string.byte_len(text) == 0 {
+        return
+    }
+    if !w.open || w.pen != pen {
+        string.push(mut w.out, "{")
+        if pen.fg != 0 {
+            string.push(mut w.out, "fg=\(pen.fg)")
+        }
+        if pen.bold {
+            string.push(mut w.out, " bold")
+        }
+        if pen.dim {
+            string.push(mut w.out, " dim")
+        }
+        if pen.underline {
+            string.push(mut w.out, " underline")
+        }
+        string.push(mut w.out, "}")
+        w.pen = pen
+        w.open = true
+    }
+    string.push(mut w.out, text)
+}
+
+fn sgr_runs(s: String) -> String {
+    let raw = string.as_bytes(s)
+    let n = list.len(raw)
+    let mut w = RunWriter(out: string.new(), pen: plain_pen(), open: false)
+    let mut pen = plain_pen()
+    let mut i: u64 = 0
+    let mut text_start: u64 = 0
+    while i < n {
+        if raw[i] == 0x1b && i + 1 < n && raw[i + 1] == b'[' {
+            run_text(mut w, pen, string.from(string.slice(s, text_start, i)))
+            i += 2
+            let mut code: u64 = 0
+            while i < n {
+                let b = raw[i]
+                i += 1
+                if b >= b'0' && b <= b'9' {
+                    let digit: u64 = int.widen(b - b'0')
+                    code = code * 10 + digit
+                } else {
+                    if code == 0 {
+                        pen = plain_pen()
+                    } else if code == 1 {
+                        pen.bold = true
+                    } else if code == 2 {
+                        pen.dim = true
+                    } else if code == 4 {
+                        pen.underline = true
+                    } else {
+                        pen.fg = code
+                    }
+                    code = 0
+                    if b == b'm' {
+                        break
+                    }
+                }
+            }
+            text_start = i
+        } else {
+            i += 1
+        }
+    }
+    run_text(mut w, pen, string.from(string.slice(s, text_start, n)))
+    let RunWriter(out: out, pen: _, open: _) = w
+    out
+}
+
+fn color_index(name: String) -> Option[u64] {
+    let names: List[
+        String,
+    ] = ["Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"]
+    for k in 0u64 .. list.len(names) {
+        if name == names[k] {
+            return Some(k)
+        }
+    }
+    None
+}
+
+// One ColorBuffer tag body (`/` or space-separated attributes) as a pen; None when the
+// braces are literal source text.
+fn tag_pen(body: String) -> Option[Pen] {
+    if body == "/" {
+        return Some(plain_pen())
+    }
+    let mut pen = plain_pen()
+    let mut color: Option[u64] = None
+    let mut bright = false
+    let mut at: u64 = 0
+    while let Some((word, next)) = string.next_split(body, at, " ") {
+        at = next
+        if word == "bold" {
+            pen.bold = true
+        } else if word == "dimmed" {
+            pen.dim = true
+        } else if word == "underline" {
+            pen.underline = true
+        } else if word == "bright" {
+            bright = true
+        } else if let Some(name) = string.strip_prefix(word, "fg:") {
+            let Some(k) = color_index(string.from(name)) else {
+                return None
+            }
+            color = Some(k)
+        } else {
+            return None
+        }
+    }
+    if let Some(k) = color {
+        pen.fg = if bright {
+            90 + k
+        } else {
+            30 + k
+        }
+    }
+    Some(pen)
+}
+
+fn tag_runs(s: String) -> String {
+    let raw = string.as_bytes(s)
+    let n = list.len(raw)
+    let mut w = RunWriter(out: string.new(), pen: plain_pen(), open: false)
+    let mut pen = plain_pen()
+    let mut i: u64 = 0
+    let mut text_start: u64 = 0
+    while i < n {
+        if raw[i] == b'{' {
+            if let Some(close) = string.find(s, i + 1, "}") {
+                if let Some(p) = tag_pen(string.from(string.slice(s, i + 1, close))) {
+                    run_text(mut w, pen, string.from(string.slice(s, text_start, i)))
+                    pen = p
+                    i = close + 1
+                    text_start = i
+                    continue
+                }
+            }
+        }
+        i += 1
+    }
+    run_text(mut w, pen, string.from(string.slice(s, text_start, n)))
+    let RunWriter(out: out, pen: _, open: _) = w
+    out
+}
+
+fn snapshot_mismatch(row: Snap) -> Option[String] {
+    let (files, diags) = fixture_data(row.fixture)
+    let got = diag.render_all(files, diags, snapshot_config(row.fixture, row.variant))
+    let (g, w) = if is_color(row.variant) {
+        (insta_normalize(sgr_runs(got)), insta_normalize(tag_runs(row.want)))
+    } else {
+        (insta_normalize(got), insta_normalize(row.want))
+    }
+    if g == w {
+        None
+    } else {
+        Some("\(row.name):\n--- GOT ---\n\(g)\n--- WANT ---\n\(w)\n--- END ---")
+    }
+}
+
+/// All 92 of codespan's term snapshots (7 display variants, 4 tab widths, the
+/// context-line configs) are rendered by diag and match verbatim: 92 searched,
+/// none refused or skipped.
+@test
+fn codespan_snapshot_rows_verbatim() -> Result[(), String] {
+    let rows = codespan_snapshot_rows()
+    if list.len(rows) != 92 {
+        return Error("expected 92 codespan snapshots, have \(list.len(rows))")
+    }
+    let mut failures = string.new()
+    for row in rows {
+        if let Some(m) = snapshot_mismatch(row) {
+            string.push(mut failures, m)
+            string.push(mut failures, "\n")
+        }
+    }
+    if string.byte_len(failures) > 0 {
+        fail(failures)
+    }
+    Ok(())
+}

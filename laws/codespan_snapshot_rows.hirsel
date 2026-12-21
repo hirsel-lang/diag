@@ -1,0 +1,835 @@
+// The 92 codespan-reporting term snapshots (tests/snapshots at
+// b56329354ce0ecbe4afe7c85f7b76417678a5ef8, Apache-2.0), bodies verbatim.
+
+fn codespan_snapshot_rows() -> List[Snap] {
+    let mut rows: List[Snap] = list.new()
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__medium_color",
+            fixture: FxEmpty,
+            variant: MediumColor,
+            want: "{fg:Red bold bright}bug{bold bright}: {/}\n{fg:Red bold bright}error{bold bright}: {/}\n{fg:Yellow bold bright}warning{bold bright}: {/}\n{fg:Green bold bright}note{bold bright}: {/}\n{fg:Cyan bold bright}help{bold bright}: {/}\n{fg:Red bold bright}bug{bold bright}: {/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__medium_no_color",
+            fixture: FxEmpty,
+            variant: MediumNoColor,
+            want: "bug: \nerror: \nwarning: \nnote: \nhelp: \nbug: \n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__rich_ascii_no_color",
+            fixture: FxEmpty,
+            variant: RichAsciiNoColor,
+            want: "bug: \n\nerror: \n\nwarning: \n\nnote: \n\nhelp: \n\nbug: \n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__rich_color",
+            fixture: FxEmpty,
+            variant: RichColor,
+            want: "{fg:Red bold bright}bug{bold bright}: {/}\n\n{fg:Red bold bright}error{bold bright}: {/}\n\n{fg:Yellow bold bright}warning{bold bright}: {/}\n\n{fg:Green bold bright}note{bold bright}: {/}\n\n{fg:Cyan bold bright}help{bold bright}: {/}\n\n{fg:Red bold bright}bug{bold bright}: {/}\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__rich_no_color",
+            fixture: FxEmpty,
+            variant: RichNoColor,
+            want: "bug: \n\nerror: \n\nwarning: \n\nnote: \n\nhelp: \n\nbug: \n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__short_color",
+            fixture: FxEmpty,
+            variant: ShortColor,
+            want: "{fg:Red bold bright}bug{bold bright}: {/}\n{fg:Red bold bright}error{bold bright}: {/}\n{fg:Yellow bold bright}warning{bold bright}: {/}\n{fg:Green bold bright}note{bold bright}: {/}\n{fg:Cyan bold bright}help{bold bright}: {/}\n{fg:Red bold bright}bug{bold bright}: {/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty__short_no_color",
+            fixture: FxEmpty,
+            variant: ShortNoColor,
+            want: "bug: \nerror: \nwarning: \nnote: \nhelp: \nbug: \n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__medium_color",
+            fixture: FxEmptyRanges,
+            variant: MediumColor,
+            want: "hello:1:7: {fg:Green bold bright}note{bold bright}: middle{/}\nhello:1:13: {fg:Green bold bright}note{bold bright}: end of line{/}\nhello:2:11: {fg:Green bold bright}note{bold bright}: end of line{/}\nhello:3:4: {fg:Green bold bright}note{bold bright}: end of file{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__medium_no_color",
+            fixture: FxEmptyRanges,
+            variant: MediumNoColor,
+            want: "hello:1:7: note: middle\nhello:1:13: note: end of line\nhello:2:11: note: end of line\nhello:3:4: note: end of file\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__rich_ascii_no_color",
+            fixture: FxEmptyRanges,
+            variant: RichAsciiNoColor,
+            want: "note: middle\n  --> hello:1:7\n  |\n1 | Hello world!\n  |       ^ middle\n\nnote: end of line\n  --> hello:1:13\n  |\n1 | Hello world!\n  |             ^ end of line\n\nnote: end of line\n  --> hello:2:11\n  |\n2 | Bye world!\n  |           ^ end of line\n\nnote: end of file\n  --> hello:3:4\n  |\n3 |    \n  |    ^ end of file\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__rich_color",
+            fixture: FxEmptyRanges,
+            variant: RichColor,
+            want: "{fg:Green bold bright}note{bold bright}: middle{/}\n  {fg:Cyan}┌─{/} hello:1:7\n  {fg:Cyan}│{/}\n{fg:Cyan}1{/} {fg:Cyan}│{/} Hello {fg:Green}w{/}orld!\n  {fg:Cyan}│{/}       {fg:Green}^{/} {fg:Green}middle{/}\n\n{fg:Green bold bright}note{bold bright}: end of line{/}\n  {fg:Cyan}┌─{/} hello:1:13\n  {fg:Cyan}│{/}\n{fg:Cyan}1{/} {fg:Cyan}│{/} Hello world!\n  {fg:Cyan}│{/}             {fg:Green}^{/} {fg:Green}end of line{/}\n\n{fg:Green bold bright}note{bold bright}: end of line{/}\n  {fg:Cyan}┌─{/} hello:2:11\n  {fg:Cyan}│{/}\n{fg:Cyan}2{/} {fg:Cyan}│{/} Bye world!\n  {fg:Cyan}│{/}           {fg:Green}^{/} {fg:Green}end of line{/}\n\n{fg:Green bold bright}note{bold bright}: end of file{/}\n  {fg:Cyan}┌─{/} hello:3:4\n  {fg:Cyan}│{/}\n{fg:Cyan}3{/} {fg:Cyan}│{/}    \n  {fg:Cyan}│{/}    {fg:Green}^{/} {fg:Green}end of file{/}\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__rich_no_color",
+            fixture: FxEmptyRanges,
+            variant: RichNoColor,
+            want: "note: middle\n  ┌─ hello:1:7\n  │\n1 │ Hello world!\n  │       ^ middle\n\nnote: end of line\n  ┌─ hello:1:13\n  │\n1 │ Hello world!\n  │             ^ end of line\n\nnote: end of line\n  ┌─ hello:2:11\n  │\n2 │ Bye world!\n  │           ^ end of line\n\nnote: end of file\n  ┌─ hello:3:4\n  │\n3 │    \n  │    ^ end of file\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__short_color",
+            fixture: FxEmptyRanges,
+            variant: ShortColor,
+            want: "hello:1:7: {fg:Green bold bright}note{bold bright}: middle{/}\nhello:1:13: {fg:Green bold bright}note{bold bright}: end of line{/}\nhello:2:11: {fg:Green bold bright}note{bold bright}: end of line{/}\nhello:3:4: {fg:Green bold bright}note{bold bright}: end of file{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "empty_ranges__short_no_color",
+            fixture: FxEmptyRanges,
+            variant: ShortNoColor,
+            want: "hello:1:7: note: middle\nhello:1:13: note: end of line\nhello:2:11: note: end of line\nhello:3:4: note: end of file\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__medium_color",
+            fixture: FxFizzBuzz,
+            variant: MediumColor,
+            want: "FizzBuzz.fun:8:12: {fg:Red bold bright}error[E0308]{bold bright}: `case` clauses have incompatible types{/}\n {fg:Cyan}={/} expected type `String`\n      found type `Nat`\nFizzBuzz.fun:16:16: {fg:Red bold bright}error[E0308]{bold bright}: `case` clauses have incompatible types{/}\n {fg:Cyan}={/} expected type `String`\n      found type `Nat`\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__medium_no_color",
+            fixture: FxFizzBuzz,
+            variant: MediumNoColor,
+            want: "FizzBuzz.fun:8:12: error[E0308]: `case` clauses have incompatible types\n = expected type `String`\n      found type `Nat`\nFizzBuzz.fun:16:16: error[E0308]: `case` clauses have incompatible types\n = expected type `String`\n      found type `Nat`\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__rich_ascii_no_color",
+            fixture: FxFizzBuzz,
+            variant: RichAsciiNoColor,
+            want: "error[E0308]: `case` clauses have incompatible types\n  --> FizzBuzz.fun:8:12\n  |  \n3 |   fizz₁ : Nat → String\n  |                 ------ expected type `String` found here\n4 |   fizz₁ num = case (mod num 5) (mod num 3) of\n  | /-------------'\n5 | |     0 0 => \"FizzBuzz\"\n6 | |     0 _ => \"Fizz\"\n7 | |     _ 0 => \"Buzz\"\n8 | |     _ _ => num\n  | |            ^^^ expected `String`, found `Nat`\n  | \\--------------' `case` clauses have incompatible types\n  |  \n  = expected type `String`\n       found type `Nat`\n\nerror[E0308]: `case` clauses have incompatible types\n   --> FizzBuzz.fun:16:16\n   |  \n10 |   fizz₂ : Nat → String\n   |                 ------ expected type `String` found here\n11 |   fizz₂ num =\n12 | /     case (mod num 5) (mod num 3) of\n13 | |         0 0 => \"FizzBuzz\"\n   | |                ---------- this is found to be of type `String`\n14 | |         0 _ => \"Fizz\"\n   | |                ------ this is found to be of type `String`\n15 | |         _ 0 => \"Buzz\"\n   | |                ------ this is found to be of type `String`\n16 | |         _ _ => num\n   | |                ^^^ expected `String`, found `Nat`\n   | \\------------------' `case` clauses have incompatible types\n   |  \n   = expected type `String`\n        found type `Nat`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__rich_color",
+            fixture: FxFizzBuzz,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error[E0308]{bold bright}: `case` clauses have incompatible types{/}\n  {fg:Cyan}┌─{/} FizzBuzz.fun:8:12\n  {fg:Cyan}│{/}  \n{fg:Cyan}3{/} {fg:Cyan}│{/}   fizz₁ : Nat → String\n  {fg:Cyan}│{/}                 {fg:Cyan}------{/} {fg:Cyan}expected type `String` found here{/}\n{fg:Cyan}4{/} {fg:Cyan}│{/}   fizz₁ num = case (mod num 5) (mod num 3) of\n  {fg:Cyan}│{/} {fg:Cyan}╭{/}{fg:Cyan}─────────────'{/}\n{fg:Cyan}5{/} {fg:Cyan}│{/} {fg:Cyan}│{/}     0 0 => \"FizzBuzz\"\n{fg:Cyan}6{/} {fg:Cyan}│{/} {fg:Cyan}│{/}     0 _ => \"Fizz\"\n{fg:Cyan}7{/} {fg:Cyan}│{/} {fg:Cyan}│{/}     _ 0 => \"Buzz\"\n{fg:Cyan}8{/} {fg:Cyan}│{/} {fg:Cyan}│{/}     _ _ => {fg:Red}num{/}\n  {fg:Cyan}│{/} {fg:Cyan}│{/}            {fg:Red}^^^{/} {fg:Red}expected `String`, found `Nat`{/}\n  {fg:Cyan}│{/} {fg:Cyan}╰{/}{fg:Cyan}──────────────' `case` clauses have incompatible types{/}\n  {fg:Cyan}│{/}  \n  {fg:Cyan}={/} expected type `String`\n       found type `Nat`\n\n{fg:Red bold bright}error[E0308]{bold bright}: `case` clauses have incompatible types{/}\n   {fg:Cyan}┌─{/} FizzBuzz.fun:16:16\n   {fg:Cyan}│{/}  \n{fg:Cyan}10{/} {fg:Cyan}│{/}   fizz₂ : Nat → String\n   {fg:Cyan}│{/}                 {fg:Cyan}------{/} {fg:Cyan}expected type `String` found here{/}\n{fg:Cyan}11{/} {fg:Cyan}│{/}   fizz₂ num =\n{fg:Cyan}12{/} {fg:Cyan}│{/} {fg:Cyan}╭{/}     case (mod num 5) (mod num 3) of\n{fg:Cyan}13{/} {fg:Cyan}│{/} {fg:Cyan}│{/}         0 0 => \"FizzBuzz\"\n   {fg:Cyan}│{/} {fg:Cyan}│{/}                {fg:Cyan}----------{/} {fg:Cyan}this is found to be of type `String`{/}\n{fg:Cyan}14{/} {fg:Cyan}│{/} {fg:Cyan}│{/}         0 _ => \"Fizz\"\n   {fg:Cyan}│{/} {fg:Cyan}│{/}                {fg:Cyan}------{/} {fg:Cyan}this is found to be of type `String`{/}\n{fg:Cyan}15{/} {fg:Cyan}│{/} {fg:Cyan}│{/}         _ 0 => \"Buzz\"\n   {fg:Cyan}│{/} {fg:Cyan}│{/}                {fg:Cyan}------{/} {fg:Cyan}this is found to be of type `String`{/}\n{fg:Cyan}16{/} {fg:Cyan}│{/} {fg:Cyan}│{/}         _ _ => {fg:Red}num{/}\n   {fg:Cyan}│{/} {fg:Cyan}│{/}                {fg:Red}^^^{/} {fg:Red}expected `String`, found `Nat`{/}\n   {fg:Cyan}│{/} {fg:Cyan}╰{/}{fg:Cyan}──────────────────' `case` clauses have incompatible types{/}\n   {fg:Cyan}│{/}  \n   {fg:Cyan}={/} expected type `String`\n        found type `Nat`\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__rich_no_color",
+            fixture: FxFizzBuzz,
+            variant: RichNoColor,
+            want: "error[E0308]: `case` clauses have incompatible types\n  ┌─ FizzBuzz.fun:8:12\n  │  \n3 │   fizz₁ : Nat → String\n  │                 ------ expected type `String` found here\n4 │   fizz₁ num = case (mod num 5) (mod num 3) of\n  │ ╭─────────────'\n5 │ │     0 0 => \"FizzBuzz\"\n6 │ │     0 _ => \"Fizz\"\n7 │ │     _ 0 => \"Buzz\"\n8 │ │     _ _ => num\n  │ │            ^^^ expected `String`, found `Nat`\n  │ ╰──────────────' `case` clauses have incompatible types\n  │  \n  = expected type `String`\n       found type `Nat`\n\nerror[E0308]: `case` clauses have incompatible types\n   ┌─ FizzBuzz.fun:16:16\n   │  \n10 │   fizz₂ : Nat → String\n   │                 ------ expected type `String` found here\n11 │   fizz₂ num =\n12 │ ╭     case (mod num 5) (mod num 3) of\n13 │ │         0 0 => \"FizzBuzz\"\n   │ │                ---------- this is found to be of type `String`\n14 │ │         0 _ => \"Fizz\"\n   │ │                ------ this is found to be of type `String`\n15 │ │         _ 0 => \"Buzz\"\n   │ │                ------ this is found to be of type `String`\n16 │ │         _ _ => num\n   │ │                ^^^ expected `String`, found `Nat`\n   │ ╰──────────────────' `case` clauses have incompatible types\n   │  \n   = expected type `String`\n        found type `Nat`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__short_color",
+            fixture: FxFizzBuzz,
+            variant: ShortColor,
+            want: "FizzBuzz.fun:8:12: {fg:Red bold bright}error[E0308]{bold bright}: `case` clauses have incompatible types{/}\nFizzBuzz.fun:16:16: {fg:Red bold bright}error[E0308]{bold bright}: `case` clauses have incompatible types{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "fizz_buzz__short_no_color",
+            fixture: FxFizzBuzz,
+            variant: ShortNoColor,
+            want: "FizzBuzz.fun:8:12: error[E0308]: `case` clauses have incompatible types\nFizzBuzz.fun:16:16: error[E0308]: `case` clauses have incompatible types\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__medium_color",
+            fixture: FxMessage,
+            variant: MediumColor,
+            want: "{fg:Red bold bright}error{bold bright}: a message{/}\n{fg:Yellow bold bright}warning{bold bright}: a message{/}\n{fg:Green bold bright}note{bold bright}: a message{/}\n{fg:Cyan bold bright}help{bold bright}: a message{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__medium_no_color",
+            fixture: FxMessage,
+            variant: MediumNoColor,
+            want: "error: a message\nwarning: a message\nnote: a message\nhelp: a message\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__rich_ascii_no_color",
+            fixture: FxMessage,
+            variant: RichAsciiNoColor,
+            want: "error: a message\n\nwarning: a message\n\nnote: a message\n\nhelp: a message\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__rich_color",
+            fixture: FxMessage,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error{bold bright}: a message{/}\n\n{fg:Yellow bold bright}warning{bold bright}: a message{/}\n\n{fg:Green bold bright}note{bold bright}: a message{/}\n\n{fg:Cyan bold bright}help{bold bright}: a message{/}\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__rich_no_color",
+            fixture: FxMessage,
+            variant: RichNoColor,
+            want: "error: a message\n\nwarning: a message\n\nnote: a message\n\nhelp: a message\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__short_color",
+            fixture: FxMessage,
+            variant: ShortColor,
+            want: "{fg:Red bold bright}error{bold bright}: a message{/}\n{fg:Yellow bold bright}warning{bold bright}: a message{/}\n{fg:Green bold bright}note{bold bright}: a message{/}\n{fg:Cyan bold bright}help{bold bright}: a message{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message__short_no_color",
+            fixture: FxMessage,
+            variant: ShortNoColor,
+            want: "error: a message\nwarning: a message\nnote: a message\nhelp: a message\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__medium_color",
+            fixture: FxMessageAndNotes,
+            variant: MediumColor,
+            want: "{fg:Red bold bright}error{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n{fg:Yellow bold bright}warning{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n{fg:Green bold bright}note{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n{fg:Cyan bold bright}help{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__medium_no_color",
+            fixture: FxMessageAndNotes,
+            variant: MediumNoColor,
+            want: "error: a message\n = a note\nwarning: a message\n = a note\nnote: a message\n = a note\nhelp: a message\n = a note\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__rich_ascii_no_color",
+            fixture: FxMessageAndNotes,
+            variant: RichAsciiNoColor,
+            want: "error: a message\n = a note\n\nwarning: a message\n = a note\n\nnote: a message\n = a note\n\nhelp: a message\n = a note\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__rich_color",
+            fixture: FxMessageAndNotes,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n\n{fg:Yellow bold bright}warning{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n\n{fg:Green bold bright}note{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n\n{fg:Cyan bold bright}help{bold bright}: a message{/}\n {fg:Cyan}={/} a note\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__rich_no_color",
+            fixture: FxMessageAndNotes,
+            variant: RichNoColor,
+            want: "error: a message\n = a note\n\nwarning: a message\n = a note\n\nnote: a message\n = a note\n\nhelp: a message\n = a note\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__short_color",
+            fixture: FxMessageAndNotes,
+            variant: ShortColor,
+            want: "{fg:Red bold bright}error{bold bright}: a message{/}\n{fg:Yellow bold bright}warning{bold bright}: a message{/}\n{fg:Green bold bright}note{bold bright}: a message{/}\n{fg:Cyan bold bright}help{bold bright}: a message{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_and_notes__short_no_color",
+            fixture: FxMessageAndNotes,
+            variant: ShortNoColor,
+            want: "error: a message\nwarning: a message\nnote: a message\nhelp: a message\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_errorcode__rich_ascii_no_color",
+            fixture: FxMessageErrorcode,
+            variant: RichAsciiNoColor,
+            want: "error[E0001]: a message\n\nwarning[W001]: a message\n\nnote[N0815]: a message\n\nhelp[H4711]: a message\n\nerror: where did my errorcode go?\n\nwarning: where did my errorcode go?\n\nnote: where did my errorcode go?\n\nhelp: where did my errorcode go?\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_errorcode__rich_no_color",
+            fixture: FxMessageErrorcode,
+            variant: RichNoColor,
+            want: "error[E0001]: a message\n\nwarning[W001]: a message\n\nnote[N0815]: a message\n\nhelp[H4711]: a message\n\nerror: where did my errorcode go?\n\nwarning: where did my errorcode go?\n\nnote: where did my errorcode go?\n\nhelp: where did my errorcode go?\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "message_errorcode__short_no_color",
+            fixture: FxMessageErrorcode,
+            variant: ShortNoColor,
+            want: "error[E0001]: a message\nwarning[W001]: a message\nnote[N0815]: a message\nhelp[H4711]: a message\nerror: where did my errorcode go?\nwarning: where did my errorcode go?\nnote: where did my errorcode go?\nhelp: where did my errorcode go?\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__medium_color",
+            fixture: FxMultifile,
+            variant: MediumColor,
+            want: "Data/Nat.fun:7:13: {fg:Red bold bright}error{bold bright}: unknown builtin: `NATRAL`{/}\n {fg:Cyan}={/} there is a builtin with a similar name: `NATURAL`\nData/Nat.fun:17:16: {fg:Yellow bold bright}warning{bold bright}: unused parameter pattern: `n₂`{/}\n {fg:Cyan}={/} consider using a wildcard pattern: `_`\nTest.fun:4:11: {fg:Red bold bright}error[E0001]{bold bright}: unexpected type in application of `_+_`{/}\n {fg:Cyan}={/} expected type `Nat`\n      found type `String`\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__medium_no_color",
+            fixture: FxMultifile,
+            variant: MediumNoColor,
+            want: "Data/Nat.fun:7:13: error: unknown builtin: `NATRAL`\n = there is a builtin with a similar name: `NATURAL`\nData/Nat.fun:17:16: warning: unused parameter pattern: `n₂`\n = consider using a wildcard pattern: `_`\nTest.fun:4:11: error[E0001]: unexpected type in application of `_+_`\n = expected type `Nat`\n      found type `String`\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__rich_ascii_no_color",
+            fixture: FxMultifile,
+            variant: RichAsciiNoColor,
+            want: "error: unknown builtin: `NATRAL`\n  --> Data/Nat.fun:7:13\n  |\n7 | {-# BUILTIN NATRAL Nat #-}\n  |             ^^^^^^ unknown builtin\n  |\n  = there is a builtin with a similar name: `NATURAL`\n\nwarning: unused parameter pattern: `n₂`\n   --> Data/Nat.fun:17:16\n   |\n17 | zero    - succ n₂ = zero\n   |                ^^ unused parameter\n   |\n   = consider using a wildcard pattern: `_`\n\nerror[E0001]: unexpected type in application of `_+_`\n   --> Test.fun:4:11\n   |\n 4 | _ = 123 + \"hello\"\n   |           ^^^^^^^ expected `Nat`, found `String`\n   |\n   --> Data/Nat.fun:11:1\n   |\n11 | _+_ : Nat → Nat → Nat\n   | --------------------- based on the definition of `_+_`\n   |\n   = expected type `Nat`\n        found type `String`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__rich_color",
+            fixture: FxMultifile,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error{bold bright}: unknown builtin: `NATRAL`{/}\n  {fg:Cyan}┌─{/} Data/Nat.fun:7:13\n  {fg:Cyan}│{/}\n{fg:Cyan}7{/} {fg:Cyan}│{/} {-# BUILTIN {fg:Red}NATRAL{/} Nat #-}\n  {fg:Cyan}│{/}             {fg:Red}^^^^^^{/} {fg:Red}unknown builtin{/}\n  {fg:Cyan}│{/}\n  {fg:Cyan}={/} there is a builtin with a similar name: `NATURAL`\n\n{fg:Yellow bold bright}warning{bold bright}: unused parameter pattern: `n₂`{/}\n   {fg:Cyan}┌─{/} Data/Nat.fun:17:16\n   {fg:Cyan}│{/}\n{fg:Cyan}17{/} {fg:Cyan}│{/} zero    - succ {fg:Yellow}n₂{/} = zero\n   {fg:Cyan}│{/}                {fg:Yellow}^^{/} {fg:Yellow}unused parameter{/}\n   {fg:Cyan}│{/}\n   {fg:Cyan}={/} consider using a wildcard pattern: `_`\n\n{fg:Red bold bright}error[E0001]{bold bright}: unexpected type in application of `_+_`{/}\n   {fg:Cyan}┌─{/} Test.fun:4:11\n   {fg:Cyan}│{/}\n{fg:Cyan} 4{/} {fg:Cyan}│{/} _ = 123 + {fg:Red}\"hello\"{/}\n   {fg:Cyan}│{/}           {fg:Red}^^^^^^^{/} {fg:Red}expected `Nat`, found `String`{/}\n   {fg:Cyan}│{/}\n   {fg:Cyan}┌─{/} Data/Nat.fun:11:1\n   {fg:Cyan}│{/}\n{fg:Cyan}11{/} {fg:Cyan}│{/} _+_ : Nat → Nat → Nat\n   {fg:Cyan}│{/} {fg:Cyan}---------------------{/} {fg:Cyan}based on the definition of `_+_`{/}\n   {fg:Cyan}│{/}\n   {fg:Cyan}={/} expected type `Nat`\n        found type `String`\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__rich_no_color",
+            fixture: FxMultifile,
+            variant: RichNoColor,
+            want: "error: unknown builtin: `NATRAL`\n  ┌─ Data/Nat.fun:7:13\n  │\n7 │ {-# BUILTIN NATRAL Nat #-}\n  │             ^^^^^^ unknown builtin\n  │\n  = there is a builtin with a similar name: `NATURAL`\n\nwarning: unused parameter pattern: `n₂`\n   ┌─ Data/Nat.fun:17:16\n   │\n17 │ zero    - succ n₂ = zero\n   │                ^^ unused parameter\n   │\n   = consider using a wildcard pattern: `_`\n\nerror[E0001]: unexpected type in application of `_+_`\n   ┌─ Test.fun:4:11\n   │\n 4 │ _ = 123 + \"hello\"\n   │           ^^^^^^^ expected `Nat`, found `String`\n   │\n   ┌─ Data/Nat.fun:11:1\n   │\n11 │ _+_ : Nat → Nat → Nat\n   │ --------------------- based on the definition of `_+_`\n   │\n   = expected type `Nat`\n        found type `String`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__short_color",
+            fixture: FxMultifile,
+            variant: ShortColor,
+            want: "Data/Nat.fun:7:13: {fg:Red bold bright}error{bold bright}: unknown builtin: `NATRAL`{/}\nData/Nat.fun:17:16: {fg:Yellow bold bright}warning{bold bright}: unused parameter pattern: `n₂`{/}\nTest.fun:4:11: {fg:Red bold bright}error[E0001]{bold bright}: unexpected type in application of `_+_`{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multifile__short_no_color",
+            fixture: FxMultifile,
+            variant: ShortNoColor,
+            want: "Data/Nat.fun:7:13: error: unknown builtin: `NATRAL`\nData/Nat.fun:17:16: warning: unused parameter pattern: `n₂`\nTest.fun:4:11: error[E0001]: unexpected type in application of `_+_`\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_omit__rich_no_color",
+            fixture: FxMultilineOmit,
+            variant: RichNoColor,
+            want: "error[empty_if]: empty elseif block\n   ┌─ empty_if_comments.lua:1:1\n   │    \n 1 │ ╭   elseif 3 then\n 2 │ │   \n 3 │ │ ╭ \n 4 │ │ │ \n 5 │ │ │ \n   · │ │\n 8 │ │ │ \n 9 │ │ │ \n   │ │ ╰' content should be in here\n10 │ │   else\n   │ ╰───^\n\nerror[E0308]: mismatched types\n   ┌─ src/lib.rs:2:6\n   │  \n 2 │       1\n   │ ╭─────^\n 3 │ │     + 1\n 4 │ │     + 1\n   · │\n 7 │ │     +1\n   │ │      - missing whitespace\n 8 │ │     + 1\n 9 │ │     + 1\n10 │ │     + 1\n   │ ╰───────^ expected (), found integer\n   │  \n   = note:\texpected type `()`\n     \tfound type `{integer}`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__medium_color",
+            fixture: FxMultilineOverlapping,
+            variant: MediumColor,
+            want: "codespan/src/file.rs:4:34: {fg:Red bold bright}error[E0308]{bold bright}: match arms have incompatible types{/}\n {fg:Cyan}={/} expected type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n      found type `LineIndexOutOfBoundsError`\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__medium_no_color",
+            fixture: FxMultilineOverlapping,
+            variant: MediumNoColor,
+            want: "codespan/src/file.rs:4:34: error[E0308]: match arms have incompatible types\n = expected type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n      found type `LineIndexOutOfBoundsError`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__rich_ascii_no_color",
+            fixture: FxMultilineOverlapping,
+            variant: RichAsciiNoColor,
+            want: "error[E0308]: match arms have incompatible types\n  --> codespan/src/file.rs:4:34\n  |    \n1 |   /         match line_index.compare(self.last_line_index()) {\n2 |   |             Ordering::Less => Ok(self.line_starts()[line_index.to_usize()]),\n  |   |                               --------------------------------------------- this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n3 |   |             Ordering::Equal => Ok(self.source_span().end()),\n  |   |                                ---------------------------- this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n4 |   |             Ordering::Greater => LineIndexOutOfBoundsError {\n  | /-|----------------------------------^\n5 | | |                 given: line_index,\n6 | | |                 max: self.last_line_index(),\n7 | | |             },\n  | \\-|-------------^ expected enum `Result`, found struct `LineIndexOutOfBoundsError`\n8 |   |         }\n  |   \\---------' `match` arms have incompatible types\n  |    \n  = expected type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n       found type `LineIndexOutOfBoundsError`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__rich_color",
+            fixture: FxMultilineOverlapping,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error[E0308]{bold bright}: match arms have incompatible types{/}\n  {fg:Cyan}┌─{/} codespan/src/file.rs:4:34\n  {fg:Cyan}│{/}    \n{fg:Cyan}1{/} {fg:Cyan}│{/}   {fg:Cyan}╭{/}         match line_index.compare(self.last_line_index()) {\n{fg:Cyan}2{/} {fg:Cyan}│{/}   {fg:Cyan}│{/}             Ordering::Less => Ok(self.line_starts()[line_index.to_usize()]),\n  {fg:Cyan}│{/}   {fg:Cyan}│{/}                               {fg:Cyan}---------------------------------------------{/} {fg:Cyan}this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`{/}\n{fg:Cyan}3{/} {fg:Cyan}│{/}   {fg:Cyan}│{/}             Ordering::Equal => Ok(self.source_span().end()),\n  {fg:Cyan}│{/}   {fg:Cyan}│{/}                                {fg:Cyan}----------------------------{/} {fg:Cyan}this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`{/}\n{fg:Cyan}4{/} {fg:Cyan}│{/}   {fg:Cyan}│{/}             Ordering::Greater => {fg:Red}LineIndexOutOfBoundsError {{/}\n  {fg:Cyan}│{/} {fg:Red}╭{/}{fg:Red}─{/}{fg:Cyan}│{/}{fg:Red}──────────────────────────────────^{/}\n{fg:Cyan}5{/} {fg:Cyan}│{/} {fg:Red}│{/} {fg:Cyan}│{/} {fg:Red}                given: line_index,{/}\n{fg:Cyan}6{/} {fg:Cyan}│{/} {fg:Red}│{/} {fg:Cyan}│{/} {fg:Red}                max: self.last_line_index(),{/}\n{fg:Cyan}7{/} {fg:Cyan}│{/} {fg:Red}│{/} {fg:Cyan}│{/} {fg:Red}            }{/},\n  {fg:Cyan}│{/} {fg:Red}╰{/}{fg:Red}─{/}{fg:Cyan}│{/}{fg:Red}─────────────^ expected enum `Result`, found struct `LineIndexOutOfBoundsError`{/}\n{fg:Cyan}8{/} {fg:Cyan}│{/}   {fg:Cyan}│{/}         }\n  {fg:Cyan}│{/}   {fg:Cyan}╰{/}{fg:Cyan}─────────' `match` arms have incompatible types{/}\n  {fg:Cyan}│{/}    \n  {fg:Cyan}={/} expected type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n       found type `LineIndexOutOfBoundsError`\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__rich_no_color",
+            fixture: FxMultilineOverlapping,
+            variant: RichNoColor,
+            want: "error[E0308]: match arms have incompatible types\n  ┌─ codespan/src/file.rs:4:34\n  │    \n1 │   ╭         match line_index.compare(self.last_line_index()) {\n2 │   │             Ordering::Less => Ok(self.line_starts()[line_index.to_usize()]),\n  │   │                               --------------------------------------------- this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n3 │   │             Ordering::Equal => Ok(self.source_span().end()),\n  │   │                                ---------------------------- this is found to be of type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n4 │   │             Ordering::Greater => LineIndexOutOfBoundsError {\n  │ ╭─│──────────────────────────────────^\n5 │ │ │                 given: line_index,\n6 │ │ │                 max: self.last_line_index(),\n7 │ │ │             },\n  │ ╰─│─────────────^ expected enum `Result`, found struct `LineIndexOutOfBoundsError`\n8 │   │         }\n  │   ╰─────────' `match` arms have incompatible types\n  │    \n  = expected type `Result<ByteIndex, LineIndexOutOfBoundsError>`\n       found type `LineIndexOutOfBoundsError`\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__short_color",
+            fixture: FxMultilineOverlapping,
+            variant: ShortColor,
+            want: "codespan/src/file.rs:4:34: {fg:Red bold bright}error[E0308]{bold bright}: match arms have incompatible types{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "multiline_overlapping__short_no_color",
+            fixture: FxMultilineOverlapping,
+            variant: ShortNoColor,
+            want: "codespan/src/file.rs:4:34: error[E0308]: match arms have incompatible types\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__medium_color",
+            fixture: FxOverlapping,
+            variant: MediumColor,
+            want: "nested_impl_trait.rs:5:56: {fg:Red bold bright}error[E0666]{bold bright}: nested `impl Trait` is not allowed{/}\ntypeck_type_placeholder_item.rs:1:18: {fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\ntypeck_type_placeholder_item.rs:2:25: {fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\ntypeck_type_placeholder_item.rs:2:28: {fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\nno_send_res_ports.rs:25:5: {fg:Red bold bright}error[E0277]{bold bright}: `std::rc::Rc<()>` cannot be sent between threads safely{/}\n {fg:Cyan}={/} help: within `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`, the trait `std::marker::Send` is not implemented for `std::rc::Rc<()>`\n {fg:Cyan}={/} note: required because it appears within the type `Port<()>`\n {fg:Cyan}={/} note: required because it appears within the type `main::Foo`\n {fg:Cyan}={/} note: required because it appears within the type `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\n{fg:Red bold bright}error{bold bright}: aborting due 5 previous errors{/}\n {fg:Cyan}={/} Some errors have detailed explanations: E0121, E0277, E0666.\n {fg:Cyan}={/} For more information about an error, try `rustc --explain E0121`.\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__medium_no_color",
+            fixture: FxOverlapping,
+            variant: MediumNoColor,
+            want: "nested_impl_trait.rs:5:56: error[E0666]: nested `impl Trait` is not allowed\ntypeck_type_placeholder_item.rs:1:18: error[E0121]: the type placeholder `_` is not allowed within types on item signatures\ntypeck_type_placeholder_item.rs:2:25: error[E0121]: the type placeholder `_` is not allowed within types on item signatures\ntypeck_type_placeholder_item.rs:2:28: error[E0121]: the type placeholder `_` is not allowed within types on item signatures\nno_send_res_ports.rs:25:5: error[E0277]: `std::rc::Rc<()>` cannot be sent between threads safely\n = help: within `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`, the trait `std::marker::Send` is not implemented for `std::rc::Rc<()>`\n = note: required because it appears within the type `Port<()>`\n = note: required because it appears within the type `main::Foo`\n = note: required because it appears within the type `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\nerror: aborting due 5 previous errors\n = Some errors have detailed explanations: E0121, E0277, E0666.\n = For more information about an error, try `rustc --explain E0121`.\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__rich_ascii_no_color",
+            fixture: FxOverlapping,
+            variant: RichAsciiNoColor,
+            want: "error[E0666]: nested `impl Trait` is not allowed\n  --> nested_impl_trait.rs:5:56\n  |\n5 | fn bad_in_ret_position(x: impl Into<u32>) -> impl Into<impl Debug> { x }\n  |                                              ----------^^^^^^^^^^-\n  |                                              |         |\n  |                                              |         nested `impl Trait` here\n  |                                              outer `impl Trait`\n\nerror[E0121]: the type placeholder `_` is not allowed within types on item signatures\n  --> typeck_type_placeholder_item.rs:1:18\n  |\n1 | fn fn_test1() -> _ { 5 }\n  |                  ^\n  |                  |\n  |                  not allowed in type signatures\n  |                  help: replace with the correct return type: `i32`\n\nerror[E0121]: the type placeholder `_` is not allowed within types on item signatures\n  --> typeck_type_placeholder_item.rs:2:25\n  |\n2 | fn fn_test2(x: i32) -> (_, _) { (x, x) }\n  |                        -^--^-\n  |                        ||  |\n  |                        ||  not allowed in type signatures\n  |                        |not allowed in type signatures\n  |                        help: replace with the correct return type: `(i32, i32)`\n\nerror[E0277]: `std::rc::Rc<()>` cannot be sent between threads safely\n   --> no_send_res_ports.rs:25:5\n   |  \n25 |       thread::spawn(move|| {\n   |       ^^^^^^^^^^^^^ `std::rc::Rc<()>` cannot be sent between threads safely\n   | /-------------------'\n26 | |         let y = x;\n27 | |         println!(\"{:?}\", y);\n28 | |     });\n   | \\------' within this `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\n   |  \n   --> libstd/thread/mod.rs:5:8\n   |\n 5 |     F: Send + 'static,\n   |        ---- required by this bound in `std::thread::spawn`\n   |\n   = help: within `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`, the trait `std::marker::Send` is not implemented for `std::rc::Rc<()>`\n   = note: required because it appears within the type `Port<()>`\n   = note: required because it appears within the type `main::Foo`\n   = note: required because it appears within the type `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\n\nerror: aborting due 5 previous errors\n = Some errors have detailed explanations: E0121, E0277, E0666.\n = For more information about an error, try `rustc --explain E0121`.\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__rich_color",
+            fixture: FxOverlapping,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error[E0666]{bold bright}: nested `impl Trait` is not allowed{/}\n  {fg:Cyan}┌─{/} nested_impl_trait.rs:5:56\n  {fg:Cyan}│{/}\n{fg:Cyan}5{/} {fg:Cyan}│{/} fn bad_in_ret_position(x: impl Into<u32>) -> impl Into<{fg:Red}impl Debug{/}> { x }\n  {fg:Cyan}│{/}                                              {fg:Cyan}----------{fg:Red}^^^^^^^^^^{fg:Cyan}-{/}\n  {fg:Cyan}│{/}                                              {fg:Cyan}│{/}         {fg:Red}│{/}\n  {fg:Cyan}│{/}                                              {fg:Cyan}│{/}         {fg:Red}nested `impl Trait` here{/}\n  {fg:Cyan}│{/}                                              {fg:Cyan}outer `impl Trait`{/}\n\n{fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\n  {fg:Cyan}┌─{/} typeck_type_placeholder_item.rs:1:18\n  {fg:Cyan}│{/}\n{fg:Cyan}1{/} {fg:Cyan}│{/} fn fn_test1() -> {fg:Red}_{/} { 5 }\n  {fg:Cyan}│{/}                  {fg:Red}^{/}\n  {fg:Cyan}│{/}                  {fg:Red}│{/}\n  {fg:Cyan}│{/}                  {fg:Red}not allowed in type signatures{/}\n  {fg:Cyan}│{/}                  {fg:Cyan}help: replace with the correct return type: `i32`{/}\n\n{fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\n  {fg:Cyan}┌─{/} typeck_type_placeholder_item.rs:2:25\n  {fg:Cyan}│{/}\n{fg:Cyan}2{/} {fg:Cyan}│{/} fn fn_test2(x: i32) -> ({fg:Red}_{/}, {fg:Red}_{/}) { (x, x) }\n  {fg:Cyan}│{/}                        {fg:Cyan}-{fg:Red}^{fg:Cyan}--{fg:Red}^{fg:Cyan}-{/}\n  {fg:Cyan}│{/}                        {fg:Cyan}│{/}{fg:Red}│{/}  {fg:Red}│{/}\n  {fg:Cyan}│{/}                        {fg:Cyan}│{/}{fg:Red}│{/}  {fg:Red}not allowed in type signatures{/}\n  {fg:Cyan}│{/}                        {fg:Cyan}│{/}{fg:Red}not allowed in type signatures{/}\n  {fg:Cyan}│{/}                        {fg:Cyan}help: replace with the correct return type: `(i32, i32)`{/}\n\n{fg:Red bold bright}error[E0277]{bold bright}: `std::rc::Rc<()>` cannot be sent between threads safely{/}\n   {fg:Cyan}┌─{/} no_send_res_ports.rs:25:5\n   {fg:Cyan}│{/}  \n{fg:Cyan}25{/} {fg:Cyan}│{/}       {fg:Red}thread::spawn{/}(move|| {\n   {fg:Cyan}│{/}       {fg:Red}^^^^^^^^^^^^^{/} {fg:Red}`std::rc::Rc<()>` cannot be sent between threads safely{/}\n   {fg:Cyan}│{/} {fg:Cyan}╭{/}{fg:Cyan}───────────────────'{/}\n{fg:Cyan}26{/} {fg:Cyan}│{/} {fg:Cyan}│{/}         let y = x;\n{fg:Cyan}27{/} {fg:Cyan}│{/} {fg:Cyan}│{/}         println!(\"{:?}\", y);\n{fg:Cyan}28{/} {fg:Cyan}│{/} {fg:Cyan}│{/}     });\n   {fg:Cyan}│{/} {fg:Cyan}╰{/}{fg:Cyan}──────' within this `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`{/}\n   {fg:Cyan}│{/}  \n   {fg:Cyan}┌─{/} libstd/thread/mod.rs:5:8\n   {fg:Cyan}│{/}\n{fg:Cyan} 5{/} {fg:Cyan}│{/}     F: Send + 'static,\n   {fg:Cyan}│{/}        {fg:Cyan}----{/} {fg:Cyan}required by this bound in `std::thread::spawn`{/}\n   {fg:Cyan}│{/}\n   {fg:Cyan}={/} help: within `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`, the trait `std::marker::Send` is not implemented for `std::rc::Rc<()>`\n   {fg:Cyan}={/} note: required because it appears within the type `Port<()>`\n   {fg:Cyan}={/} note: required because it appears within the type `main::Foo`\n   {fg:Cyan}={/} note: required because it appears within the type `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\n\n{fg:Red bold bright}error{bold bright}: aborting due 5 previous errors{/}\n {fg:Cyan}={/} Some errors have detailed explanations: E0121, E0277, E0666.\n {fg:Cyan}={/} For more information about an error, try `rustc --explain E0121`.\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__rich_no_color",
+            fixture: FxOverlapping,
+            variant: RichNoColor,
+            want: "error[E0666]: nested `impl Trait` is not allowed\n  ┌─ nested_impl_trait.rs:5:56\n  │\n5 │ fn bad_in_ret_position(x: impl Into<u32>) -> impl Into<impl Debug> { x }\n  │                                              ----------^^^^^^^^^^-\n  │                                              │         │\n  │                                              │         nested `impl Trait` here\n  │                                              outer `impl Trait`\n\nerror[E0121]: the type placeholder `_` is not allowed within types on item signatures\n  ┌─ typeck_type_placeholder_item.rs:1:18\n  │\n1 │ fn fn_test1() -> _ { 5 }\n  │                  ^\n  │                  │\n  │                  not allowed in type signatures\n  │                  help: replace with the correct return type: `i32`\n\nerror[E0121]: the type placeholder `_` is not allowed within types on item signatures\n  ┌─ typeck_type_placeholder_item.rs:2:25\n  │\n2 │ fn fn_test2(x: i32) -> (_, _) { (x, x) }\n  │                        -^--^-\n  │                        ││  │\n  │                        ││  not allowed in type signatures\n  │                        │not allowed in type signatures\n  │                        help: replace with the correct return type: `(i32, i32)`\n\nerror[E0277]: `std::rc::Rc<()>` cannot be sent between threads safely\n   ┌─ no_send_res_ports.rs:25:5\n   │  \n25 │       thread::spawn(move|| {\n   │       ^^^^^^^^^^^^^ `std::rc::Rc<()>` cannot be sent between threads safely\n   │ ╭───────────────────'\n26 │ │         let y = x;\n27 │ │         println!(\"{:?}\", y);\n28 │ │     });\n   │ ╰──────' within this `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\n   │  \n   ┌─ libstd/thread/mod.rs:5:8\n   │\n 5 │     F: Send + 'static,\n   │        ---- required by this bound in `std::thread::spawn`\n   │\n   = help: within `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`, the trait `std::marker::Send` is not implemented for `std::rc::Rc<()>`\n   = note: required because it appears within the type `Port<()>`\n   = note: required because it appears within the type `main::Foo`\n   = note: required because it appears within the type `[closure@no_send_res_ports.rs:29:19: 33:6 x:main::Foo]`\n\nerror: aborting due 5 previous errors\n = Some errors have detailed explanations: E0121, E0277, E0666.\n = For more information about an error, try `rustc --explain E0121`.\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__short_color",
+            fixture: FxOverlapping,
+            variant: ShortColor,
+            want: "nested_impl_trait.rs:5:56: {fg:Red bold bright}error[E0666]{bold bright}: nested `impl Trait` is not allowed{/}\ntypeck_type_placeholder_item.rs:1:18: {fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\ntypeck_type_placeholder_item.rs:2:25: {fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\ntypeck_type_placeholder_item.rs:2:28: {fg:Red bold bright}error[E0121]{bold bright}: the type placeholder `_` is not allowed within types on item signatures{/}\nno_send_res_ports.rs:25:5: {fg:Red bold bright}error[E0277]{bold bright}: `std::rc::Rc<()>` cannot be sent between threads safely{/}\n{fg:Red bold bright}error{bold bright}: aborting due 5 previous errors{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "overlapping__short_no_color",
+            fixture: FxOverlapping,
+            variant: ShortNoColor,
+            want: "nested_impl_trait.rs:5:56: error[E0666]: nested `impl Trait` is not allowed\ntypeck_type_placeholder_item.rs:1:18: error[E0121]: the type placeholder `_` is not allowed within types on item signatures\ntypeck_type_placeholder_item.rs:2:25: error[E0121]: the type placeholder `_` is not allowed within types on item signatures\ntypeck_type_placeholder_item.rs:2:28: error[E0121]: the type placeholder `_` is not allowed within types on item signatures\nno_send_res_ports.rs:25:5: error[E0277]: `std::rc::Rc<()>` cannot be sent between threads safely\nerror: aborting due 5 previous errors\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "position_indicator__medium_no_color",
+            fixture: FxPositionIndicator,
+            variant: MediumNoColor,
+            want: "tests/main.js:4:3: warning[ParserWarning]: The strict mode declaration in the body of function `foo` is redundant, as the outer scope is already in strict mode\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "position_indicator__rich_ascii_no_color",
+            fixture: FxPositionIndicator,
+            variant: RichAsciiNoColor,
+            want: "warning[ParserWarning]: The strict mode declaration in the body of function `foo` is redundant, as the outer scope is already in strict mode\n  --> tests/main.js:4:3\n  |\n1 | \"use strict\";\n  | ------------ Strict mode is first declared here\n  .\n4 |   \"use strict\";\n  |   ^^^^^^^^^^^^ This strict mode declaration is redundant\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "position_indicator__rich_no_color",
+            fixture: FxPositionIndicator,
+            variant: RichNoColor,
+            want: "warning[ParserWarning]: The strict mode declaration in the body of function `foo` is redundant, as the outer scope is already in strict mode\n  ┌─ tests/main.js:4:3\n  │\n1 │ \"use strict\";\n  │ ------------ Strict mode is first declared here\n  ·\n4 │   \"use strict\";\n  │   ^^^^^^^^^^^^ This strict mode declaration is redundant\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "position_indicator__short_no_color",
+            fixture: FxPositionIndicator,
+            variant: ShortNoColor,
+            want: "tests/main.js:4:3: warning[ParserWarning]: The strict mode declaration in the body of function `foo` is redundant, as the outer scope is already in strict mode\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__medium_color",
+            fixture: FxSameLine,
+            variant: MediumColor,
+            want: "one_line.rs:3:12: {fg:Red bold bright}error[E0499]{bold bright}: cannot borrow `v` as mutable more than once at a time{/}\n{fg:Red bold bright}error{bold bright}: aborting due to previous error{/}\n {fg:Cyan}={/} For more information about this error, try `rustc --explain E0499`.\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__medium_no_color",
+            fixture: FxSameLine,
+            variant: MediumNoColor,
+            want: "one_line.rs:3:12: error[E0499]: cannot borrow `v` as mutable more than once at a time\nerror: aborting due to previous error\n = For more information about this error, try `rustc --explain E0499`.\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__rich_ascii_no_color",
+            fixture: FxSameLine,
+            variant: RichAsciiNoColor,
+            want: "error[E0499]: cannot borrow `v` as mutable more than once at a time\n  --> one_line.rs:3:12\n  |\n3 |     v.push(v.pop().unwrap());\n  |     - ---- ^ second mutable borrow occurs here\n  |     | |     \n  |     | first mutable borrow occurs here\n  |     first borrow later used by call\n\nerror: aborting due to previous error\n = For more information about this error, try `rustc --explain E0499`.\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__rich_color",
+            fixture: FxSameLine,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error[E0499]{bold bright}: cannot borrow `v` as mutable more than once at a time{/}\n  {fg:Cyan}┌─{/} one_line.rs:3:12\n  {fg:Cyan}│{/}\n{fg:Cyan}3{/} {fg:Cyan}│{/}     v.push({fg:Red}v{/}.pop().unwrap());\n  {fg:Cyan}│{/}     {fg:Cyan}-{/} {fg:Cyan}----{/} {fg:Red}^{/} {fg:Red}second mutable borrow occurs here{/}\n  {fg:Cyan}│{/}     {fg:Cyan}│{/} {fg:Cyan}│{/}     \n  {fg:Cyan}│{/}     {fg:Cyan}│{/} {fg:Cyan}first mutable borrow occurs here{/}\n  {fg:Cyan}│{/}     {fg:Cyan}first borrow later used by call{/}\n\n{fg:Red bold bright}error{bold bright}: aborting due to previous error{/}\n {fg:Cyan}={/} For more information about this error, try `rustc --explain E0499`.\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__rich_no_color",
+            fixture: FxSameLine,
+            variant: RichNoColor,
+            want: "error[E0499]: cannot borrow `v` as mutable more than once at a time\n  ┌─ one_line.rs:3:12\n  │\n3 │     v.push(v.pop().unwrap());\n  │     - ---- ^ second mutable borrow occurs here\n  │     │ │     \n  │     │ first mutable borrow occurs here\n  │     first borrow later used by call\n\nerror: aborting due to previous error\n = For more information about this error, try `rustc --explain E0499`.\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__short_color",
+            fixture: FxSameLine,
+            variant: ShortColor,
+            want: "one_line.rs:3:12: {fg:Red bold bright}error[E0499]{bold bright}: cannot borrow `v` as mutable more than once at a time{/}\n{fg:Red bold bright}error{bold bright}: aborting due to previous error{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_line__short_no_color",
+            fixture: FxSameLine,
+            variant: ShortNoColor,
+            want: "one_line.rs:3:12: error[E0499]: cannot borrow `v` as mutable more than once at a time\nerror: aborting due to previous error\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__medium_color",
+            fixture: FxSameRanges,
+            variant: MediumColor,
+            want: "same_range:1:5: {fg:Red bold bright}error{bold bright}: Unexpected token{/}\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__medium_no_color",
+            fixture: FxSameRanges,
+            variant: MediumNoColor,
+            want: "same_range:1:5: error: Unexpected token\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__rich_ascii_no_color",
+            fixture: FxSameRanges,
+            variant: RichAsciiNoColor,
+            want: "error: Unexpected token\n  --> same_range:1:5\n  |\n1 | ::S { }\n  |     ^\n  |     |\n  |     Unexpected '{'\n  |     Expected '('\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__rich_color",
+            fixture: FxSameRanges,
+            variant: RichColor,
+            want: "{fg:Red bold bright}error{bold bright}: Unexpected token{/}\n  {fg:Cyan}┌─{/} same_range:1:5\n  {fg:Cyan}│{/}\n{fg:Cyan}1{/} {fg:Cyan}│{/} ::S {fg:Red}{{/} }\n  {fg:Cyan}│{/}     {fg:Red}^{/}\n  {fg:Cyan}│{/}     {fg:Red}│{/}\n  {fg:Cyan}│{/}     {fg:Red}Unexpected '{'{/}\n  {fg:Cyan}│{/}     {fg:Cyan}Expected '('{/}\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__rich_no_color",
+            fixture: FxSameRanges,
+            variant: RichNoColor,
+            want: "error: Unexpected token\n  ┌─ same_range:1:5\n  │\n1 │ ::S { }\n  │     ^\n  │     │\n  │     Unexpected '{'\n  │     Expected '('\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__short_color",
+            fixture: FxSameRanges,
+            variant: ShortColor,
+            want: "same_range:1:5: {fg:Red bold bright}error{bold bright}: Unexpected token{/}\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "same_ranges__short_no_color",
+            fixture: FxSameRanges,
+            variant: ShortNoColor,
+            want: "same_range:1:5: error: Unexpected token\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "surrounding_lines__rich_no_color",
+            fixture: FxSurroundingLines,
+            variant: RichNoColor,
+            want: "error: Unknown attribute macro\n  ┌─ surroundingLines.fun:1:3\n  │\n1 │ #[foo]\n  │   ^^^ No attribute macro `foo` known\n2 │ fn main() {\n\nerror: Missing argument for format\n  ┌─ surroundingLines.fun:5:9\n  │\n2 │ fn main() {\n3 │     println!(\n4 │         \"{}\",\n  │          -- Unable to use `{}`-directive to display `Foo`\n5 │         Foo\n  │         ^^^ No instance of std::fmt::Display exists for type Foo\n6 │     );\n\nerror: Syntax error\n  ┌─ surroundingLines.fun:9:11\n  │\n7 │ }\n8 │ \n9 │ struct Foo\n  │           ^ Missing a semicolon\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tab_columns__tab_width_2_no_color",
+            fixture: FxTabColumns,
+            variant: TabWidth(2),
+            want: "warning: tab test\n  ┌─ tab_columns:1:2\n  │\n1 │   hello\n  │   ^^^^^\n2 │ ∙ hello\n  │   ^^^^^\n3 │ ∙∙  hello\n  │     ^^^^^\n4 │ ∙∙∙ hello\n  │     ^^^^^\n5 │ ∙∙∙∙  hello\n  │       ^^^^^\n6 │ ∙∙∙∙∙ hello\n  │       ^^^^^\n7 │ ∙∙∙∙∙∙  hello\n  │         ^^^^^\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tab_columns__tab_width_3_no_color",
+            fixture: FxTabColumns,
+            variant: TabWidth(3),
+            want: "warning: tab test\n  ┌─ tab_columns:1:2\n  │\n1 │    hello\n  │    ^^^^^\n2 │ ∙  hello\n  │    ^^^^^\n3 │ ∙∙ hello\n  │    ^^^^^\n4 │ ∙∙∙   hello\n  │       ^^^^^\n5 │ ∙∙∙∙  hello\n  │       ^^^^^\n6 │ ∙∙∙∙∙ hello\n  │       ^^^^^\n7 │ ∙∙∙∙∙∙   hello\n  │          ^^^^^\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tab_columns__tab_width_6_no_color",
+            fixture: FxTabColumns,
+            variant: TabWidth(6),
+            want: "warning: tab test\n  ┌─ tab_columns:1:2\n  │\n1 │       hello\n  │       ^^^^^\n2 │ ∙     hello\n  │       ^^^^^\n3 │ ∙∙    hello\n  │       ^^^^^\n4 │ ∙∙∙   hello\n  │       ^^^^^\n5 │ ∙∙∙∙  hello\n  │       ^^^^^\n6 │ ∙∙∙∙∙ hello\n  │       ^^^^^\n7 │ ∙∙∙∙∙∙      hello\n  │             ^^^^^\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tab_columns__tab_width_default_no_color",
+            fixture: FxTabColumns,
+            variant: TabWidth(4),
+            want: "warning: tab test\n  ┌─ tab_columns:1:2\n  │\n1 │     hello\n  │     ^^^^^\n2 │ ∙   hello\n  │     ^^^^^\n3 │ ∙∙  hello\n  │     ^^^^^\n4 │ ∙∙∙ hello\n  │     ^^^^^\n5 │ ∙∙∙∙    hello\n  │         ^^^^^\n6 │ ∙∙∙∙∙   hello\n  │         ^^^^^\n7 │ ∙∙∙∙∙∙  hello\n  │         ^^^^^\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tabbed__tab_width_3_no_color",
+            fixture: FxTabbed,
+            variant: TabWidth(3),
+            want: "warning: unknown weapon `DogJaw`\n  ┌─ tabbed:3:11\n  │\n3 │       Weapon: DogJaw\n  │               ^^^^^^ the weapon\n\nwarning: unknown condition `attack-cooldown`\n  ┌─ tabbed:4:23\n  │\n4 │       ReloadingCondition:  attack-cooldown\n  │                            ^^^^^^^^^^^^^^^ the condition\n\nwarning: unknown field `Foo`\n  ┌─ tabbed:5:2\n  │\n5 │    Foo: Bar\n  │    ^^^ the field\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tabbed__tab_width_6_no_color",
+            fixture: FxTabbed,
+            variant: TabWidth(6),
+            want: "warning: unknown weapon `DogJaw`\n  ┌─ tabbed:3:11\n  │\n3 │             Weapon: DogJaw\n  │                     ^^^^^^ the weapon\n\nwarning: unknown condition `attack-cooldown`\n  ┌─ tabbed:4:23\n  │\n4 │             ReloadingCondition:     attack-cooldown\n  │                                     ^^^^^^^^^^^^^^^ the condition\n\nwarning: unknown field `Foo`\n  ┌─ tabbed:5:2\n  │\n5 │       Foo: Bar\n  │       ^^^ the field\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "tabbed__tab_width_default_no_color",
+            fixture: FxTabbed,
+            variant: TabWidth(4),
+            want: "warning: unknown weapon `DogJaw`\n  ┌─ tabbed:3:11\n  │\n3 │         Weapon: DogJaw\n  │                 ^^^^^^ the weapon\n\nwarning: unknown condition `attack-cooldown`\n  ┌─ tabbed:4:23\n  │\n4 │         ReloadingCondition: attack-cooldown\n  │                             ^^^^^^^^^^^^^^^ the condition\n\nwarning: unknown field `Foo`\n  ┌─ tabbed:5:2\n  │\n5 │     Foo: Bar\n  │     ^^^ the field\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "unicode__medium_no_color",
+            fixture: FxUnicode,
+            variant: MediumNoColor,
+            want: "unicode.rs:1:8: error[E0703]: invalid ABI: found `路濫狼á́́`\n = valid ABIs:\n     - aapcs\n     - amdgpu-kernel\n     - C\n     - cdecl\n     - efiapi\n     - fastcall\n     - msp430-interrupt\n     - platform-intrinsic\n     - ptx-kernel\n     - Rust\n     - rust-call\n     - rust-intrinsic\n     - stdcall\n     - system\n     - sysv64\n     - thiscall\n     - unadjusted\n     - vectorcall\n     - win64\n     - x86-interrupt\nerror: aborting due to previous error\n = For more information about this error, try `rustc --explain E0703`.\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "unicode__rich_no_color",
+            fixture: FxUnicode,
+            variant: RichNoColor,
+            want: "error[E0703]: invalid ABI: found `路濫狼á́́`\n  ┌─ unicode.rs:1:8\n  │\n1 │ extern \"路濫狼á́́\" fn foo() {}\n  │        ^^^^^^^^^ invalid ABI\n  │\n  = valid ABIs:\n      - aapcs\n      - amdgpu-kernel\n      - C\n      - cdecl\n      - efiapi\n      - fastcall\n      - msp430-interrupt\n      - platform-intrinsic\n      - ptx-kernel\n      - Rust\n      - rust-call\n      - rust-intrinsic\n      - stdcall\n      - system\n      - sysv64\n      - thiscall\n      - unadjusted\n      - vectorcall\n      - win64\n      - x86-interrupt\n\nerror: aborting due to previous error\n = For more information about this error, try `rustc --explain E0703`.\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "unicode__short_no_color",
+            fixture: FxUnicode,
+            variant: ShortNoColor,
+            want: "unicode.rs:1:8: error[E0703]: invalid ABI: found `路濫狼á́́`\nerror: aborting due to previous error\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "unicode_spans__medium_no_color",
+            fixture: FxUnicodeSpans,
+            variant: MediumNoColor,
+            want: "moon_jump.rs:1:1: error[E01]: cow may not jump during new moon.\nnote: invalid unicode range\nnote: invalid unicode range\nnote: invalid unicode range\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "unicode_spans__rich_no_color",
+            fixture: FxUnicodeSpans,
+            variant: RichNoColor,
+            want: "error[E01]: cow may not jump during new moon.\n  ┌─ moon_jump.rs:1:1\n  │\n1 │ 🐄🌑🐄🌒🐄🌓🐄🌔🐄🌕🐄🌖🐄🌗🐄🌘🐄\n  │ ^^ Invalid jump\n\nnote: invalid unicode range\n  ┌─ moon_jump.rs:1:1\n  │\n1 │ 🐄🌑🐄🌒🐄🌓🐄🌔🐄🌕🐄🌖🐄🌗🐄🌘🐄\n  │ -- Cow range does not start at boundary.\n\nnote: invalid unicode range\n  ┌─ moon_jump.rs:1:3\n  │\n1 │ 🐄🌑🐄🌒🐄🌓🐄🌔🐄🌕🐄🌖🐄🌗🐄🌘🐄\n  │     -- Cow range does not end at boundary.\n\nnote: invalid unicode range\n  ┌─ moon_jump.rs:1:1\n  │\n1 │ 🐄🌑🐄🌒🐄🌓🐄🌔🐄🌕🐄🌖🐄🌗🐄🌘🐄\n  │ ------ Cow does not start or end at boundary.\n\n\n",
+        ),
+    )
+    list.push(
+        mut rows,
+        Snap(
+            name: "unicode_spans__short_no_color",
+            fixture: FxUnicodeSpans,
+            variant: ShortNoColor,
+            want: "moon_jump.rs:1:1: error[E01]: cow may not jump during new moon.\nnote: invalid unicode range\nnote: invalid unicode range\nnote: invalid unicode range\n\n",
+        ),
+    )
+    rows
+}

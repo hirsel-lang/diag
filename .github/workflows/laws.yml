@@ -20,14 +20,6 @@ jobs:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@11b0538f2a0a177f1e6dff9fa81c74cca3e28200
     with:
       required: |
-        hirsel.ai/diag@1/diag_laws/codespan_empty
-        hirsel.ai/diag@1/diag_laws/codespan_empty_and_same_ranges
-        hirsel.ai/diag@1/diag_laws/codespan_fizz_buzz_and_multiline_overlapping
-        hirsel.ai/diag@1/diag_laws/codespan_message_notes_and_codes
-        hirsel.ai/diag@1/diag_laws/codespan_multifile
-        hirsel.ai/diag@1/diag_laws/codespan_overlapping
-        hirsel.ai/diag@1/diag_laws/codespan_same_line
-        hirsel.ai/diag@1/diag_laws/codespan_tabs_and_unicode
-        hirsel.ai/diag@1/diag_laws/codespan_breaks_omission_and_context
+        hirsel.ai/diag@1/diag_laws/codespan_snapshot_rows_verbatim
         hirsel.ai/diag@1/diag_laws/utf8_column_index_codespan_vector
-      floors: '{".": 19}'
+      floors: '{".": 11}'
