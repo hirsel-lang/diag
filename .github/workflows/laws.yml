@@ -17,9 +17,18 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@bf44d0a19ff846c0a2dfbd813923d78e57371560
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
     with:
       required: |
         hirsel.ai/diag@1/diag_laws/codespan_snapshot_rows_verbatim
         hirsel.ai/diag@1/diag_laws/utf8_column_index_codespan_vector
+        hirsel.ai/diag@1/diag_laws/ansi_strip_matches_plain_and_emits_sgr
+        hirsel.ai/diag@1/diag_laws/binary_search_large_file_and_clamping
+        hirsel.ai/diag@1/diag_laws/custom_ellipsis_break_and_sanitization
+        hirsel.ai/diag@1/diag_laws/deterministic_json_output
+        hirsel.ai/diag@1/diag_laws/help_and_suggestion_previews
+        hirsel.ai/diag@1/diag_laws/line_starts_lf_crlf_cr_and_empty
+        hirsel.ai/diag@1/diag_laws/out_of_bounds_clamping_and_try_render
+        hirsel.ai/diag@1/diag_laws/source_map_and_apply_suggestion
+        hirsel.ai/diag@1/diag_laws/unicode_width_and_sanitization
       floors: '{".": 11}'
