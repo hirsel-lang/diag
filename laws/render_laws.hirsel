@@ -171,6 +171,28 @@ fn custom_ellipsis_break_and_sanitization() -> Result[(), String] {
     if !std.string.contains(san_out, "^[[31m") || !std.string.contains(san_out, "<U+202E>") {
         return Error("sanitized output missing expected visible caret/bidi markers")
     }
+    // `a^[b<U+202E>` is 1 + 2 + 1 + 8 columns, so the caret under `c` follows 12 spaces.
+    let shifted = diag.render(
+        diag.source_map_single("e", "a\u{1b}b\u{202e}c\n"),
+        diag.with_label(diag.error("m"), diag.primary(0, 6, 7, "here")),
+        san_cfg,
+    )
+    if !std.string.contains(shifted, "1 │ a^[b<U+202E>c\n  │             ^ here\n") {
+        return Error("carets do not count the spelled-out controls:\n\(shifted)")
+    }
+
+    // A label over 400,000 lines shows its two ends and needs no memory for the rest.
+    let mut long = string.new()
+    string.push_repeat(mut long, "x\n", 400000)
+    let whole = diag.render_plain(
+        diag.source_map_single("long", long),
+        diag.with_label(diag.error("m"), diag.primary(0, 0, 799999, "all")),
+    )
+    if !std.string.contains(whole, "\n     1 │ ╭ x\n     2 │ │ x\n")
+        || !std.string.contains(whole, "\n400000 │ │ x\n       │ ╰─^ all\n")
+        || std.string.contains(whole, "200000") {
+        return Error("a label over a long file:\n\(whole)")
+    }
     Ok(())
 }
 
