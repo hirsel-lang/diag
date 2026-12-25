@@ -387,66 +387,98 @@ fn is_hanging(single_labels: List[SingleLabel], idx: u64, trailing_idx: Option[u
     }
 }
 
-fn emit_caret_pointers(
-    mut out: String,
+type HangingPointer {
+    start: u64,
+    style: LabelStyle,
+    orig_idx: u64,
+}
+
+fn build_caret_pointers(
     severity: Severity,
     max_label_start: u64,
-    single_labels: List[SingleLabel],
-    trailing_idx: Option[u64],
+    hanging: List[HangingPointer],
     source: String,
-    stop_before: Option[u64],
     cfg: Config,
-) {
+) -> (String, List[u64]) {
+    let hlen = list.len(hanging)
+    let mut buf = string.with_capacity(max_label_start + hlen * 4)
+    let mut prefix_ends: List[u64] = list.with_capacity(hlen)
+    let raw = string.as_bytes(source)
+    let src_len = list.len(raw)
     let mut col: u64 = 0
     let mut at: u64 = 0
-    let slen = list.len(single_labels)
-    while let Some((c, next)) = string.next_scalar(source, at) {
-        if let Some(limit) = stop_before {
-            if at >= limit {
+    let mut hi: u64 = 0
+    let mut rec: u64 = 0
+    let mut pending_spaces: u64 = 0
+    while at < src_len {
+        while rec < hlen && at >= hanging[rec].start {
+            if pending_spaces > 0 {
+                string.push_fill(mut buf, ' ', pending_spaces)
+                pending_spaces = 0
+            }
+            list.push(mut prefix_ends, string.byte_len(buf))
+            rec += 1
+        }
+        if at > max_label_start {
+            break
+        }
+        let b = raw[at]
+        let mut w: u64 = 1
+        let mut next = at + 1
+        if b < 0x20 || b >= 0x7f {
+            let Some((c, n_at)) = string.next_scalar(source, at) else {
                 break
             }
+            w = shown_width(c, col, cfg)
+            next = n_at
         }
-        let w = shown_width(c, col, cfg)
         col += w
         let mut chosen: Option[LabelStyle] = None
-        for i in 0u64 .. slen {
-            if is_hanging(single_labels, i, trailing_idx) {
-                let s = single_labels[i].start
-                if s >= at && s < next {
-                    match chosen {
-                        None => {
-                            chosen = Some(single_labels[i].style)
-                        },
-                        Some(prev) => {
-                            if label_priority(single_labels[i].style) > label_priority(prev) {
-                                chosen = Some(single_labels[i].style)
-                            }
-                        },
+        while hi < hlen && hanging[hi].start < next {
+            let st = hanging[hi].style
+            match chosen {
+                None => {
+                    chosen = Some(st)
+                },
+                Some(prev) => {
+                    if label_priority(st) > label_priority(prev) {
+                        chosen = Some(st)
                     }
-                }
+                },
             }
+            hi += 1
         }
-        let pad_spaces = match chosen {
-            None => w,
+        match chosen {
+            None => {
+                pending_spaces += w
+            },
             Some(ls) => {
+                if pending_spaces > 0 {
+                    string.push_fill(mut buf, ' ', pending_spaces)
+                    pending_spaces = 0
+                }
                 emit_styled(
-                    mut out,
+                    mut buf,
                     cfg.chars.pointer_left,
                     styles_label(cfg.styles, severity, ls),
                     cfg,
                 )
-                if w > 0 {
-                    w - 1
-                } else {
-                    0
+                if w > 1 {
+                    pending_spaces += w - 1
                 }
             },
         }
-        if at <= max_label_start && pad_spaces > 0 {
-            string.push_fill(mut out, ' ', pad_spaces)
-        }
         at = next
     }
+    if pending_spaces > 0 {
+        string.push_fill(mut buf, ' ', pending_spaces)
+    }
+    let end_len = string.byte_len(buf)
+    while rec < hlen {
+        list.push(mut prefix_ends, end_len)
+        rec += 1
+    }
+    (take buf, take prefix_ends)
 }
 
 fn emit_label_multi_top_caret(
@@ -536,13 +568,41 @@ fn shown_width(c: char, col: u64, cfg: Config) -> u64 {
     char_display_width(c, col, cfg.tab_width)
 }
 
+fn hex_upper_char(nibble: u32) -> char {
+    let code = if nibble < 10 {
+        0x30 + nibble
+    } else {
+        0x41 + (nibble - 10)
+    }
+    option.unwrap(char.from_u32(code))
+}
+
+fn emit_sanitized_char(mut out: String, c: char) {
+    let code = char.to_u32(c)
+    if (code >= 0x20 && code < 0x7f) || code == 0x09 || code == 0x0a {
+        string.push_char(mut out, c)
+    } else if code < 0x20 || (code >= 0x80 && code < 0xa0) {
+        string.push_char(mut out, '^')
+        string.push_char(mut out, option.unwrap(char.from_u32((code & 0x1f) + 0x40)))
+    } else if code == 0x7f {
+        string.push(mut out, "^?")
+    } else if (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) {
+        string.push(mut out, "<U+")
+        string.push_char(mut out, hex_upper_char((code >> 12) & 0xf))
+        string.push_char(mut out, hex_upper_char((code >> 8) & 0xf))
+        string.push_char(mut out, hex_upper_char((code >> 4) & 0xf))
+        string.push_char(mut out, hex_upper_char(code & 0xf))
+        string.push_char(mut out, '>')
+    } else {
+        string.push_char(mut out, c)
+    }
+}
+
 fn emit_source_char(mut out: String, c: char, w: u64, cfg: Config) {
     if c == '\t' {
         string.push_fill(mut out, ' ', w)
     } else if cfg.sanitize_controls {
-        let mut tmp = string.new()
-        string.push_char(mut tmp, c)
-        string.push(mut out, sanitize_controls(tmp))
+        emit_sanitized_char(mut out, c)
     } else {
         string.push_char(mut out, c)
     }
@@ -592,50 +652,151 @@ fn emit_snippet_source(
     }
 
     string.push_char(mut out, ' ')
-    let mut in_primary = false
-    let mut col: u64 = 0
-    let mut at: u64 = 0
-    while let Some((c, next)) = string.next_scalar(source, at) {
-        let w = shown_width(c, col, cfg)
-        col += w
-
-        let mut is_primary = false
-        for i in 0u64 .. slen {
-            if single_labels[i].style == Primary
-                && is_overlapping(single_labels[i].start, single_labels[i].end, at, next) {
-                is_primary = true
-                break
+    let color_primary = cfg.color == Always && style_has_attrs(primary_st)
+    let raw = string.as_bytes(source)
+    let src_bytes = list.len(raw)
+    if !color_primary {
+        let mut col: u64 = 0
+        let mut at: u64 = 0
+        while at < src_bytes {
+            let run_start = at
+            while at < src_bytes && raw[at] >= 0x20 && raw[at] < 0x7f {
+                at += 1
+            }
+            if at > run_start {
+                string.push(mut out, string.slice(source, run_start, at))
+                col += at - run_start
+            }
+            if at < src_bytes {
+                let Some((c, next)) = string.next_scalar(source, at) else {
+                    break
+                }
+                let w = shown_width(c, col, cfg)
+                col += w
+                emit_source_char(mut out, c, w, cfg)
+                at = next
             }
         }
-        if !is_primary {
-            for i in 0u64 .. mlen {
-                if multi_labels[i].style == Primary {
-                    let hit = match multi_labels[i].kind {
-                        Top(start) => at >= start,
-                        Left => true,
-                        Bottom(end_off, _) => next <= end_off,
-                    }
-                    if hit {
-                        is_primary = true
-                        break
-                    }
+    } else {
+        let mut multi_always_primary = false
+        let mut multi_top_min_start: Option[u64] = None
+        let mut multi_bottom_max_end: Option[u64] = None
+        for i in 0u64 .. mlen {
+            if multi_labels[i].style == Primary {
+                match multi_labels[i].kind {
+                    Left => {
+                        multi_always_primary = true
+                    },
+                    Top(start) => {
+                        multi_top_min_start = match multi_top_min_start {
+                            None => Some(start),
+                            Some(prev) => Some(min_u64(prev, start)),
+                        }
+                    },
+                    Bottom(end_off, _) => {
+                        multi_bottom_max_end = match multi_bottom_max_end {
+                            None => Some(end_off),
+                            Some(prev) => Some(max_u64(prev, end_off)),
+                        }
+                    },
                 }
             }
         }
-
-        if is_primary && !in_primary {
-            emit_open_style(mut out, primary_st, cfg)
-            in_primary = true
-        } else if !is_primary && in_primary {
-            emit_reset_style(mut out, primary_st, cfg)
-            in_primary = false
+        let mut p_cursor: u64 = 0
+        let mut p_max_end: u64 = 0
+        let mut in_primary = false
+        let mut col: u64 = 0
+        let mut at: u64 = 0
+        let mut run_start: u64 = 0
+        while at < src_bytes {
+            let b = raw[at]
+            if b >= 0x20 && b < 0x7f {
+                let next = at + 1
+                while p_cursor < slen && single_labels[p_cursor].start < next {
+                    let lbl = single_labels[p_cursor]
+                    if lbl.style == Primary && lbl.start < lbl.end && lbl.end > p_max_end {
+                        p_max_end = lbl.end
+                    }
+                    p_cursor += 1
+                }
+                let mut is_primary = p_max_end > at || multi_always_primary
+                if !is_primary {
+                    if let Some(ms) = multi_top_min_start {
+                        if at >= ms {
+                            is_primary = true
+                        }
+                    }
+                }
+                if !is_primary {
+                    if let Some(me) = multi_bottom_max_end {
+                        if next <= me {
+                            is_primary = true
+                        }
+                    }
+                }
+                if is_primary != in_primary {
+                    if at > run_start {
+                        string.push(mut out, string.slice(source, run_start, at))
+                    }
+                    if is_primary {
+                        emit_open_style(mut out, primary_st, cfg)
+                    } else {
+                        emit_reset_style(mut out, primary_st, cfg)
+                    }
+                    in_primary = is_primary
+                    run_start = at
+                }
+                col += 1
+                at = next
+            } else {
+                if at > run_start {
+                    string.push(mut out, string.slice(source, run_start, at))
+                }
+                let Some((c, next)) = string.next_scalar(source, at) else {
+                    break
+                }
+                let w = shown_width(c, col, cfg)
+                col += w
+                while p_cursor < slen && single_labels[p_cursor].start < next {
+                    let lbl = single_labels[p_cursor]
+                    if lbl.style == Primary && lbl.start < lbl.end && lbl.end > p_max_end {
+                        p_max_end = lbl.end
+                    }
+                    p_cursor += 1
+                }
+                let mut is_primary = p_max_end > at || multi_always_primary
+                if !is_primary {
+                    if let Some(ms) = multi_top_min_start {
+                        if at >= ms {
+                            is_primary = true
+                        }
+                    }
+                }
+                if !is_primary {
+                    if let Some(me) = multi_bottom_max_end {
+                        if next <= me {
+                            is_primary = true
+                        }
+                    }
+                }
+                if is_primary && !in_primary {
+                    emit_open_style(mut out, primary_st, cfg)
+                    in_primary = true
+                } else if !is_primary && in_primary {
+                    emit_reset_style(mut out, primary_st, cfg)
+                    in_primary = false
+                }
+                emit_source_char(mut out, c, w, cfg)
+                at = next
+                run_start = at
+            }
         }
-
-        emit_source_char(mut out, c, w, cfg)
-        at = next
-    }
-    if in_primary {
-        emit_reset_style(mut out, primary_st, cfg)
+        if at > run_start {
+            string.push(mut out, string.slice(source, run_start, at))
+        }
+        if in_primary {
+            emit_reset_style(mut out, primary_st, cfg)
+        }
     }
     string.push_char(mut out, '\n')
 
@@ -688,27 +849,52 @@ fn emit_snippet_source(
         let mut prev_style: Option[LabelStyle] = None
         let mut ccol: u64 = 0
         let mut cat: u64 = 0
-        let src_bytes = string.byte_len(source)
-        while let Some((c, next)) = string.next_scalar(source, cat) {
-            let w = shown_width(c, ccol, cfg)
+        let mut c_cursor: u64 = 0
+        let mut primary_max_end: u64 = 0
+        let mut secondary_max_end: u64 = 0
+        let mut pending_spaces: u64 = 0
+        while cat < src_bytes {
+            if cat >= max_label_end {
+                break
+            }
+            let b = raw[cat]
+            let mut w: u64 = 1
+            let mut next = cat + 1
+            if b < 0x20 || b >= 0x7f {
+                let Some((c, n_at)) = string.next_scalar(source, cat) else {
+                    break
+                }
+                w = shown_width(c, ccol, cfg)
+                next = n_at
+            }
             ccol += w
-            let mut cur_style: Option[LabelStyle] = None
-            for i in 0u64 .. slen {
-                if is_overlapping(single_labels[i].start, single_labels[i].end, cat, next) {
-                    match cur_style {
-                        None => {
-                            cur_style = Some(single_labels[i].style)
+            while c_cursor < slen && single_labels[c_cursor].start < next {
+                let lbl = single_labels[c_cursor]
+                if lbl.start < lbl.end {
+                    match lbl.style {
+                        Primary => if lbl.end > primary_max_end {
+                            primary_max_end = lbl.end
                         },
-                        Some(p) => {
-                            if label_priority(single_labels[i].style) > label_priority(p) {
-                                cur_style = Some(single_labels[i].style)
-                            }
+                        Secondary => if lbl.end > secondary_max_end {
+                            secondary_max_end = lbl.end
                         },
                     }
                 }
+                c_cursor += 1
+            }
+            let cur_style: Option[LabelStyle] = if primary_max_end > cat {
+                Some(Primary)
+            } else if secondary_max_end > cat {
+                Some(Secondary)
+            } else {
+                None
             }
 
             if prev_style != cur_style {
+                if pending_spaces > 0 {
+                    string.push_fill(mut out, ' ', pending_spaces)
+                    pending_spaces = 0
+                }
                 if let Some(ps) = prev_style {
                     emit_reset_style(mut out, styles_label(cfg.styles, severity, ps), cfg)
                 }
@@ -724,8 +910,8 @@ fn emit_snippet_source(
                 Some(Secondary) => for _ in 0u64 .. w {
                     string.push(mut out, cfg.chars.single_secondary_caret)
                 },
-                None => if cat < max_label_end {
-                    string.push_fill(mut out, ' ', w)
+                None => {
+                    pending_spaces += w
                 },
             }
 
@@ -733,26 +919,31 @@ fn emit_snippet_source(
             cat = next
         }
 
+        if pending_spaces > 0 {
+            string.push_fill(mut out, ' ', pending_spaces)
+        }
+
         // Placeholder column at end of line for EOF / EOL carets.
-        let mut eof_style: Option[LabelStyle] = None
-        for i in 0u64 .. slen {
-            if is_overlapping(
-                single_labels[i].start,
-                single_labels[i].end,
-                src_bytes,
-                src_bytes + 1,
-            ) {
-                match eof_style {
-                    None => {
-                        eof_style = Some(single_labels[i].style)
+        while c_cursor < slen && single_labels[c_cursor].start < src_bytes + 1 {
+            let lbl = single_labels[c_cursor]
+            if lbl.start < lbl.end {
+                match lbl.style {
+                    Primary => if lbl.end > primary_max_end {
+                        primary_max_end = lbl.end
                     },
-                    Some(p) => {
-                        if label_priority(single_labels[i].style) > label_priority(p) {
-                            eof_style = Some(single_labels[i].style)
-                        }
+                    Secondary => if lbl.end > secondary_max_end {
+                        secondary_max_end = lbl.end
                     },
                 }
             }
+            c_cursor += 1
+        }
+        let eof_style: Option[LabelStyle] = if primary_max_end > src_bytes {
+            Some(Primary)
+        } else if secondary_max_end > src_bytes {
+            Some(Secondary)
+        } else {
+            None
         }
         if prev_style != eof_style {
             if let Some(ps) = prev_style {
@@ -791,46 +982,45 @@ fn emit_snippet_source(
             0
         }
         if num_messages > trailing_count {
+            let mut hanging: List[
+                HangingPointer,
+            ] = list.with_capacity(num_messages - trailing_count)
+            for i in 0u64 .. slen {
+                if is_hanging(single_labels, i, trailing_idx) {
+                    list.push(
+                        mut hanging,
+                        HangingPointer(
+                            start: single_labels[i].start,
+                            style: single_labels[i].style,
+                            orig_idx: i,
+                        ),
+                    )
+                }
+            }
+            let (
+                pointer_buf,
+                prefix_ends,
+            ) = build_caret_pointers(severity, max_label_start, hanging, source, cfg)
             emit_outer_gutter(mut out, outer_padding)
             emit_border_left(mut out, cfg)
             emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
             string.push_char(mut out, ' ')
-            emit_caret_pointers(
-                mut out,
-                severity,
-                max_label_start,
-                single_labels,
-                trailing_idx,
-                source,
-                None,
-                cfg,
-            )
+            string.push(mut out, pointer_buf)
             string.push_char(mut out, '\n')
 
-            let mut rev = slen
+            let mut rev = list.len(hanging)
             while rev > 0 {
                 rev -= 1
-                if !is_hanging(single_labels, rev, trailing_idx) {
-                    continue
-                }
+                let orig = hanging[rev].orig_idx
                 emit_outer_gutter(mut out, outer_padding)
                 emit_border_left(mut out, cfg)
                 emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
                 string.push_char(mut out, ' ')
-                emit_caret_pointers(
-                    mut out,
-                    severity,
-                    max_label_start,
-                    single_labels,
-                    trailing_idx,
-                    source,
-                    Some(single_labels[rev].start),
-                    cfg,
-                )
+                string.push(mut out, string.slice(pointer_buf, 0, prefix_ends[rev]))
                 emit_styled(
                     mut out,
-                    maybe_sanitize(single_labels[rev].message, cfg),
-                    styles_label(cfg.styles, severity, single_labels[rev].style),
+                    maybe_sanitize(single_labels[orig].message, cfg),
+                    styles_label(cfg.styles, severity, single_labels[orig].style),
                     cfg,
                 )
                 string.push_char(mut out, '\n')

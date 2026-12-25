@@ -282,3 +282,453 @@ fn deterministic_json_output() -> Result[(), String] {
     }
     Ok(())
 }
+
+fn reference_render_source(line: String, tab_width: u64, sanitize: bool) -> String {
+    let mut out = string.new()
+    let mut col: u64 = 0
+    let mut at: u64 = 0
+    while let Some((c, next)) = string.next_scalar(line, at) {
+        let code = char.to_u32(c)
+        let w = if sanitize && c != '\t' && c != '\n' {
+            if code < 0x20 || (code >= 0x7f && code < 0xa0) {
+                2
+            } else if (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) {
+                8
+            } else {
+                diag.char_display_width(c, col, tab_width)
+            }
+        } else {
+            diag.char_display_width(c, col, tab_width)
+        }
+        col += w
+        if c == '\t' {
+            string.push_fill(mut out, ' ', w)
+        } else if sanitize {
+            let mut one = string.new()
+            string.push_char(mut one, c)
+            string.push(mut out, diag.sanitize_controls(one))
+        } else {
+            string.push_char(mut out, c)
+        }
+        at = next
+    }
+    out
+}
+
+fn extract_source_line(rendered: String, prefix: String) -> Option[String] {
+    let mut at: u64 = 0
+    while let Some((part, next)) = string.next_split(rendered, at, "\n") {
+        if string.starts_with(part, prefix) {
+            return Some(string
+                .from(string.slice(part, string.byte_len(prefix), string.byte_len(part))))
+        }
+        at = next
+    }
+    None
+}
+
+@test
+fn sanitize_controls_exhaustive_scalar_parity() -> Result[(), String] {
+    let mut scalars: List[u32] = list.new()
+    for code in 0u32 .. 128u32 {
+        if code != 0x0a && code != 0x0d {
+            list.push(mut scalars, code)
+        }
+    }
+    for code in 0x80u32 .. 0xa2u32 {
+        list.push(mut scalars, code)
+    }
+    for code in 0x2029u32 .. 0x2030u32 {
+        list.push(mut scalars, code)
+    }
+    for code in 0x2065u32 .. 0x206bu32 {
+        list.push(mut scalars, code)
+    }
+    list.push(mut scalars, 0x0301)
+    list.push(mut scalars, 0x65e5)
+    list.push(mut scalars, 0x1f980)
+
+    let mut line = string.new()
+    let mut split_at: u64 = 0
+    for code in scalars {
+        if code == 0x80 {
+            split_at = string.byte_len(line)
+        }
+        string.push_char(mut line, option.unwrap(char.from_u32(code)))
+    }
+    let mut src = string.from(line)
+    string.push_char(mut src, '\n')
+    let files = diag.source_map_single("scalars.hirsel", src)
+    let end_off = string.byte_len(line)
+    let d = diag.with_labels(
+        diag.error("exhaustive scalar parity"),
+        [
+            diag.primary(0, 0, split_at, "ascii range"),
+            diag.secondary(0, split_at, end_off, "non-ascii range"),
+        ],
+    )
+
+    let plain_prefix = "1 │ "
+    let ansi_prefix = "\u{1b}[36m1\u{1b}[0m \u{1b}[36m│\u{1b}[0m "
+
+    for sanitize in [false, true] {
+        let mut plain_cfg = diag.default_config()
+        plain_cfg.sanitize_controls = sanitize
+        let plain = diag.render(files, d, plain_cfg)
+        let Some(got_src) = extract_source_line(plain, plain_prefix) else {
+            return Error("missing rendered source line")
+        }
+        let want_src = reference_render_source(line, plain_cfg.tab_width, sanitize)
+        if got_src != want_src {
+            return Error("source line sanitization mismatch for sanitize=\(sanitize)")
+        }
+
+        let mut ansi_cfg = diag.ansi_config()
+        ansi_cfg.sanitize_controls = sanitize
+        let colored = diag.render(files, d, ansi_cfg)
+        if sanitize {
+            if term.color_policy.strip_ansi(colored) != plain {
+                return Error("ANSI strip mismatch for sanitize=true")
+            }
+        } else {
+            let Some(got_ansi_src) = extract_source_line(colored, ansi_prefix) else {
+                return Error("missing ANSI source line for sanitize=false")
+            }
+            let first_len = string
+                .byte_len(reference_render_source(
+                string.slice(line, 0, split_at),
+                ansi_cfg.tab_width,
+                false,
+            ))
+            let mut want_ansi_src = string.from("\u{1b}[31m")
+            string.push(mut want_ansi_src, string.slice(want_src, 0, first_len))
+            string.push(mut want_ansi_src, "\u{1b}[0m")
+            string.push(
+                mut want_ansi_src,
+                string.slice(want_src, first_len, string.byte_len(want_src)),
+            )
+            if got_ansi_src != want_ansi_src {
+                return Error("ANSI source line mismatch for sanitize=false")
+            }
+        }
+    }
+    Ok(())
+}
+
+fn ref_caret_and_pointers(
+    source: String,
+    labels: List[(diag.LabelStyle, u64, u64, String)],
+    sanitize: bool,
+) -> (String, String, List[String]) {
+    let mut sorted: List[(diag.LabelStyle, u64, u64, String)] = list.new()
+    for lbl in labels {
+        let mut pos: u64 = 0
+        let n = list.len(sorted)
+        while pos < n {
+            let cur = sorted[pos]
+            if cur.1 > lbl.1 || (cur.1 == lbl.1 && cur.2 >= lbl.2) {
+                break
+            }
+            pos += 1
+        }
+        std.list.insert(mut sorted, pos, (lbl.0, lbl.1, lbl.2, string.from(lbl.3)))
+    }
+    let slen = list.len(sorted)
+    let mut max_start: u64 = 0
+    let mut max_end: u64 = 0
+    let mut trailing: Option[u64] = None
+    for i in 0u64 .. slen {
+        if sorted[i].1 > max_start {
+            max_start = sorted[i].1
+        }
+        if sorted[i].2 > max_end {
+            max_end = sorted[i].2
+        }
+        if sorted[i].2 == max_end {
+            trailing = if string.is_empty(sorted[i].3) {
+                None
+            } else {
+                Some(i)
+            }
+        }
+    }
+    if let Some(t) = trailing {
+        for i in 0u64 .. slen {
+            if i != t {
+                let lo = if sorted[t].1 > sorted[i].1 {
+                    sorted[t].1
+                } else {
+                    sorted[i].1
+                }
+                let hi = if sorted[t].2 < sorted[i].2 {
+                    sorted[t].2
+                } else {
+                    sorted[i].2
+                }
+                if lo < hi {
+                    trailing = None
+                    break
+                }
+            }
+        }
+    }
+
+    let mut carets = string.new()
+    let mut col: u64 = 0
+    let mut at: u64 = 0
+    while let Some((c, next)) = string.next_scalar(source, at) {
+        let code = char.to_u32(c)
+        let w = if sanitize && c != '\t' && c != '\n' {
+            if code < 0x20 || (code >= 0x7f && code < 0xa0) {
+                2
+            } else if (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069) {
+                8
+            } else {
+                diag.char_display_width(c, col, 4)
+            }
+        } else {
+            diag.char_display_width(c, col, 4)
+        }
+        col += w
+        let mut best: Option[diag.LabelStyle] = None
+        for i in 0u64 .. slen {
+            let lo = if sorted[i].1 > at {
+                sorted[i].1
+            } else {
+                at
+            }
+            let hi = if sorted[i].2 < next {
+                sorted[i].2
+            } else {
+                next
+            }
+            if lo < hi {
+                match best {
+                    None => {
+                        best = Some(sorted[i].0)
+                    },
+                    Some(diag.Secondary) => {
+                        if sorted[i].0 == diag.Primary {
+                            best = Some(diag.Primary)
+                        }
+                    },
+                    Some(diag.Primary) => {},
+                }
+            }
+        }
+        match best {
+            Some(diag.Primary) => string.push_fill(mut carets, '^', w),
+            Some(diag.Secondary) => string.push_fill(mut carets, '-', w),
+            None => if at < max_end {
+                string.push_fill(mut carets, ' ', w)
+            },
+        }
+        at = next
+    }
+    let src_bytes = string.byte_len(source)
+    let mut eof_best: Option[diag.LabelStyle] = None
+    for i in 0u64 .. slen {
+        let lo = if sorted[i].1 > src_bytes {
+            sorted[i].1
+        } else {
+            src_bytes
+        }
+        let hi = if sorted[i].2 < src_bytes + 1 {
+            sorted[i].2
+        } else {
+            src_bytes + 1
+        }
+        if lo < hi {
+            match eof_best {
+                None => {
+                    eof_best = Some(sorted[i].0)
+                },
+                Some(diag.Secondary) => {
+                    if sorted[i].0 == diag.Primary {
+                        eof_best = Some(diag.Primary)
+                    }
+                },
+                Some(diag.Primary) => {},
+            }
+        }
+    }
+    match eof_best {
+        Some(diag.Primary) => string.push_char(mut carets, '^'),
+        Some(diag.Secondary) => string.push_char(mut carets, '-'),
+        None => if src_bytes < max_end {
+            string.push_char(mut carets, ' ')
+        },
+    }
+    if let Some(t) = trailing {
+        string.push_char(mut carets, ' ')
+        string.push(mut carets, sorted[t].3)
+    }
+
+    let mut ptr_full = string.new()
+    let mut hang_lines: List[String] = list.new()
+    let mut has_hanging = false
+    for i in 0u64 .. slen {
+        if !string.is_empty(sorted[i].3) && trailing != Some(i) {
+            has_hanging = true
+        }
+    }
+    if has_hanging {
+        let mut pcol: u64 = 0
+        let mut pat: u64 = 0
+        while let Some((c, next)) = string.next_scalar(source, pat) {
+            let w = diag.char_display_width(c, pcol, 4)
+            pcol += w
+            let mut hit = false
+            for i in 0u64 .. slen {
+                if !string.is_empty(sorted[i].3) && trailing != Some(i) {
+                    if sorted[i].1 >= pat && sorted[i].1 < next {
+                        hit = true
+                    }
+                }
+            }
+            if hit {
+                string.push(mut ptr_full, "│")
+                if pat <= max_start && w > 1 {
+                    string.push_fill(mut ptr_full, ' ', w - 1)
+                }
+            } else if pat <= max_start && w > 0 {
+                string.push_fill(mut ptr_full, ' ', w)
+            }
+            pat = next
+        }
+        let mut rev = slen
+        while rev > 0 {
+            rev -= 1
+            if string.is_empty(sorted[rev].3) || trailing == Some(rev) {
+                continue
+            }
+            let limit = sorted[rev].1
+            let mut line = string.new()
+            let mut hcol: u64 = 0
+            let mut hat: u64 = 0
+            while let Some((c, next)) = string.next_scalar(source, hat) {
+                if hat >= limit {
+                    break
+                }
+                let w = diag.char_display_width(c, hcol, 4)
+                hcol += w
+                let mut hit = false
+                for i in 0u64 .. slen {
+                    if !string.is_empty(sorted[i].3) && trailing != Some(i) {
+                        if sorted[i].1 >= hat && sorted[i].1 < next {
+                            hit = true
+                        }
+                    }
+                }
+                if hit {
+                    string.push(mut line, "│")
+                    if hat <= max_start && w > 1 {
+                        string.push_fill(mut line, ' ', w - 1)
+                    }
+                } else if hat <= max_start && w > 0 {
+                    string.push_fill(mut line, ' ', w)
+                }
+                hat = next
+            }
+            string.push(mut line, sorted[rev].3)
+            list.push(mut hang_lines, take line)
+        }
+    }
+    (take carets, take ptr_full, take hang_lines)
+}
+
+@test
+fn multi_label_overlapping_hanging_priority_differential() -> Result[(), String] {
+    let mut line = string.new()
+    for i in 0u64 .. 32u64 {
+        string.push(mut line, "fn_arg_\(i % 10)_日 ")
+    }
+    let mut src = string.from(line)
+    string.push_char(mut src, '\n')
+    let line_len = string.byte_len(line)
+    let files = diag.source_map_single("many.hirsel", src)
+
+    for count in [1u64, 2u64, 8u64, 32u64, 64u64] {
+        let mut raw_labels: List[(diag.LabelStyle, u64, u64, String)] = list.new()
+        let mut diag_labels: List[diag.Label] = list.new()
+        for k in 0u64 .. count {
+            let start = (k * 7) % (line_len + 1)
+            let end = if start + ((k % 9) + 1) <= line_len {
+                start + ((k % 9) + 1)
+            } else {
+                start + 1
+            }
+            let style = if k % 3 == 0 {
+                diag.Primary
+            } else {
+                diag.Secondary
+            }
+            let msg = if k % 5 == 4 {
+                string.new()
+            } else {
+                "lbl_\(k)"
+            }
+            list.push(mut raw_labels, (style, start, end, string.from(msg)))
+            let lbl = match style {
+                diag.Primary => diag.primary(0, start, end, msg),
+                diag.Secondary => diag.secondary(0, start, end, msg),
+            }
+            list.push(mut diag_labels, take lbl)
+        }
+        // Add an explicit priority collision at offset 0 (Secondary + Primary sharing start).
+        if count >= 2 {
+            list.push(mut raw_labels, (diag.Secondary, 0, 5, string.from("sec_zero")))
+            list.push(mut diag_labels, diag.secondary(0, 0, 5, "sec_zero"))
+            list.push(mut raw_labels, (diag.Primary, 0, 3, string.from("pri_zero")))
+            list.push(mut diag_labels, diag.primary(0, 0, 3, "pri_zero"))
+        }
+
+        let d = diag.with_labels(diag.error("many labels"), diag_labels)
+        let plain = diag.render_plain(files, d)
+        let colored = diag.render_ansi(files, d)
+        if term.color_policy.strip_ansi(colored) != plain {
+            return Error("ANSI strip mismatch for count=\(count)")
+        }
+
+        let (want_carets, want_ptr, want_hangs) = ref_caret_and_pointers(line, raw_labels, false)
+        let mut lines: List[String] = list.new()
+        let mut at: u64 = 0
+        while let Some((part, next)) = string.next_split(plain, at, "\n") {
+            list.push(mut lines, string.from(part))
+            at = next
+        }
+        // Line 0: header, 1: locus, 2: empty, 3: source, 4: carets, 5..: pointers + hangs
+        let prefix = "  │ "
+        let got_carets = string.slice(lines[4], string.byte_len(prefix), string.byte_len(lines[4]))
+        if got_carets != want_carets {
+            return Error(
+                "caret mismatch for count=\(count):\nGOT:  `\(got_carets)`\nWANT: `\(want_carets)`",
+            )
+        }
+        if !list.is_empty(want_hangs) {
+            let got_ptr = string.slice(lines[5], string.byte_len(prefix), string.byte_len(lines[5]))
+            if got_ptr != want_ptr {
+                return Error(
+                    "pointer line mismatch for count=\(count):\nGOT:  `\(got_ptr)`\nWANT: `\(want_ptr)`",
+                )
+            }
+            for h in 0u64 .. list.len(want_hangs) {
+                let got_h = string.slice(
+                    lines[6 + h],
+                    string.byte_len(prefix),
+                    string.byte_len(lines[6 + h]),
+                )
+                if got_h != want_hangs[h] {
+                    return Error(
+                        "hanging line \(h) mismatch for count=\(count):\nGOT:  `\(got_h)`\nWANT: `\(want_hangs[h])`",
+                    )
+                }
+            }
+            // Verify Primary wins pointer color over Secondary when both start at offset 0.
+            if count >= 2 && !std.string.contains(colored, "\u{1b}[31m│\u{1b}[0m") {
+                return Error("expected primary-colored pointer at shared start offset 0")
+            }
+        }
+    }
+    Ok(())
+}
