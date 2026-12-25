@@ -105,25 +105,37 @@ pub fn bold_fg_style(c: Color) -> Style {
     Style(fg: Some(c), bold: true, dim: false, underline: false)
 }
 
-fn color_sgr_code(c: Color) -> u64 {
+fn to_term_color(c: Color) -> term.Color {
     match c {
-        Black => 30,
-        Red => 31,
-        Green => 32,
-        Yellow => 33,
-        Blue => 34,
-        Magenta => 35,
-        Cyan => 36,
-        White => 37,
-        BrightBlack => 90,
-        BrightRed => 91,
-        BrightGreen => 92,
-        BrightYellow => 93,
-        BrightBlue => 94,
-        BrightMagenta => 95,
-        BrightCyan => 96,
-        BrightWhite => 97,
+        Black => term.Black,
+        Red => term.Red,
+        Green => term.Green,
+        Yellow => term.Yellow,
+        Blue => term.Blue,
+        Magenta => term.Magenta,
+        Cyan => term.Cyan,
+        White => term.White,
+        BrightBlack => term.BrightBlack,
+        BrightRed => term.BrightRed,
+        BrightGreen => term.BrightGreen,
+        BrightYellow => term.BrightYellow,
+        BrightBlue => term.BrightBlue,
+        BrightMagenta => term.BrightMagenta,
+        BrightCyan => term.BrightCyan,
+        BrightWhite => term.BrightWhite,
     }
+}
+
+fn to_term_style(st: Style) -> term.Style {
+    term.Style(
+        fg: match st.fg {
+            Some(c) => Some(to_term_color(c)),
+            None => None,
+        },
+        bold: st.bold,
+        dim: st.dim,
+        underline: st.underline,
+    )
 }
 
 fn style_has_attrs(st: Style) -> bool {
@@ -131,43 +143,13 @@ fn style_has_attrs(st: Style) -> bool {
 }
 
 fn push_sgr_open(mut out: String, st: Style) {
-    let mut codes: List[u64] = list.new()
-    if st.bold {
-        list.push(mut codes, 1)
-    }
-    if st.dim {
-        list.push(mut codes, 2)
-    }
-    if st.underline {
-        list.push(mut codes, 4)
-    }
-    if let Some(c) = st.fg {
-        list.push(mut codes, color_sgr_code(c))
-    }
-    if list.is_empty(codes) {
-        return
-    }
-    string.push(mut out, "\u{1b}[")
-    for i in 0u64 .. list.len(codes) {
-        if i > 0 {
-            string.push(mut out, ";")
-        }
-        string.push(mut out, "\(codes[i])")
-    }
-    string.push(mut out, "m")
+    let _ = term.push_sgr(mut out, to_term_style(st))
 }
 
 /// Wraps `text` in one ANSI SGR sequence and a reset when `color == Always`
 /// and `st` has at least one attribute; otherwise returns `text` unchanged.
 pub fn paint(text: String, st: Style, color: ColorChoice) -> String {
-    if color == Never || !style_has_attrs(st) {
-        return string.from(text)
-    }
-    let mut out = string.with_capacity(string.byte_len(text) + 16)
-    push_sgr_open(mut out, st)
-    string.push(mut out, text)
-    string.push(mut out, "\u{1b}[0m")
-    out
+    term.paint(text, to_term_style(st), color == Always)
 }
 
 /// Default color palette modeled on codespan-reporting / rustc.

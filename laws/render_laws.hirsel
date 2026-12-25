@@ -1,32 +1,6 @@
 // Laws for ANSI styling, help/suggestion previews, custom ellipsis breaks,
 // control sanitization, out-of-bounds/missing-file safety, and deterministic JSON.
 
-fn strip_ansi(s: String) -> String {
-    let raw = string.as_bytes(s)
-    let n = list.len(raw)
-    let mut out = string.with_capacity(n)
-    let mut i: u64 = 0
-    while i < n {
-        if raw[i] == 0x1b && i + 1 < n && raw[i + 1] == b'[' {
-            i += 2
-            while i < n {
-                let b = raw[i]
-                i += 1
-                if b >= 0x40 && b <= 0x7e {
-                    break
-                }
-            }
-        } else {
-            let Some((c, next)) = string.next_scalar(s, i) else {
-                break
-            }
-            string.push_char(mut out, c)
-            i = next
-        }
-    }
-    out
-}
-
 @test
 fn ansi_strip_matches_plain_and_emits_sgr() -> Result[(), String] {
     let files = diag.source_map_single("calc.hirsel", "let a = 1\nlet b = a + \"x\"\n")
@@ -68,7 +42,7 @@ fn ansi_strip_matches_plain_and_emits_sgr() -> Result[(), String] {
     if !std.string.contains(colored, "\u{1b}[32m") {
         return Error("missing green suggestion SGR sequence")
     }
-    if strip_ansi(colored) != plain {
+    if term.color_policy.strip_ansi(colored) != plain {
         return Error("stripping ANSI escapes from render_ansi did not match render_plain")
     }
 

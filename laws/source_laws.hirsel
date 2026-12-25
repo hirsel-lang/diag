@@ -18,8 +18,11 @@ fn expect_eq_str(what: String, got: String, want: String) -> Result[(), String] 
 
 @test
 fn unicode_width_and_sanitization() -> Result[(), String] {
-    if diag.WIDE_UNICODE_VERSION != char.UNICODE_VERSION {
-        return Error("WIDE_UNICODE_VERSION does not match char.UNICODE_VERSION")
+    if diag.WIDE_UNICODE_VERSION != char.UNICODE_VERSION
+        || diag.WIDE_UNICODE_VERSION != term.unicode_version() {
+        return Error(
+            "WIDE_UNICODE_VERSION does not match char.UNICODE_VERSION or term.unicode_version",
+        )
     }
     let _ = expect_eq_u64("ascii a", diag.char_width('a'), 1)?
     let _ = expect_eq_u64("cjk wide", diag.char_width('路'), 2)?
