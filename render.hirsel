@@ -97,36 +97,29 @@ fn leading_whitespace_bytes(s: String) -> u64 {
     at
 }
 
-fn split_note_lines(s: String) -> List[String] {
-    let mut out: List[String] = list.new()
-    let raw = string.as_bytes(s)
+fn next_note_line(raw: Bytes, start: u64) -> Option[(u64, u64)] noalloc {
     let n = list.len(raw)
-    if n == 0 {
-        return out
+    if start >= n {
+        return None
     }
-    let mut start: u64 = 0
-    let mut i: u64 = 0
-    while i < n {
-        if raw[i] == b'\n' {
-            let end = if i > start && raw[i - 1] == b'\r' {
-                i - 1
+    match list.find_byte(raw, start, n, b'\n') {
+        Some(nl) => {
+            let end = if nl > start && raw[nl - 1] == b'\r' {
+                nl - 1
             } else {
-                i
+                nl
             }
-            list.push(mut out, string.from(string.slice(s, start, end)))
-            start = i + 1
-        }
-        i += 1
+            Some((end, nl + 1))
+        },
+        None => {
+            let end = if raw[n - 1] == b'\r' {
+                n - 1
+            } else {
+                n
+            }
+            Some((end, n))
+        },
     }
-    if start < n {
-        let end = if raw[n - 1] == b'\r' {
-            n - 1
-        } else {
-            n
-        }
-        list.push(mut out, string.from(string.slice(s, start, end)))
-    }
-    out
 }
 
 fn emit_text(mut out: String, text: String, cfg: Config) {
@@ -355,34 +348,42 @@ fn emit_snippet_break(
 }
 
 fn emit_snippet_note(mut out: String, outer_padding: u64, message: String, cfg: Config) {
-    let lines = split_note_lines(message)
-    for i in 0u64 .. list.len(lines) {
+    let raw = string.as_bytes(message)
+    let mut start: u64 = 0
+    let mut first = true
+    while let Some((end, next)) = next_note_line(raw, start) {
         emit_outer_gutter(mut out, outer_padding)
-        if i == 0 {
+        if first {
             emit_styled(mut out, cfg.chars.note_bullet, cfg.styles.note_bullet, cfg)
+            first = false
         } else {
             string.push_char(mut out, ' ')
         }
         string.push_char(mut out, ' ')
-        emit_text(mut out, lines[i], cfg)
+        emit_text(mut out, string.slice(message, start, end), cfg)
         string.push_char(mut out, '\n')
+        start = next
     }
 }
 
 fn emit_snippet_help(mut out: String, outer_padding: u64, message: String, cfg: Config) {
-    let lines = split_note_lines(message)
-    for i in 0u64 .. list.len(lines) {
+    let raw = string.as_bytes(message)
+    let mut start: u64 = 0
+    let mut first = true
+    while let Some((end, next)) = next_note_line(raw, start) {
         emit_outer_gutter(mut out, outer_padding)
-        if i == 0 {
+        if first {
             emit_styled(mut out, cfg.chars.note_bullet, cfg.styles.note_bullet, cfg)
             string.push_char(mut out, ' ')
             emit_styled(mut out, "help:", cfg.styles.help_label, cfg)
             string.push_char(mut out, ' ')
+            first = false
         } else {
             string.push(mut out, "        ")
         }
-        emit_text(mut out, lines[i], cfg)
+        emit_text(mut out, string.slice(message, start, end), cfg)
         string.push_char(mut out, '\n')
+        start = next
     }
 }
 
@@ -1210,16 +1211,28 @@ fn emit_suggestion_preview(
         string.push_char(mut out, '\n')
     } else {
         // Multi-line replacement preview.
-        let mut combined = string.from(prefix)
+        let mut combined = string.with_capacity(
+            string.byte_len(prefix) + string.byte_len(sug.replacement) + string.byte_len(suffix),
+        )
+        string.push(mut combined, prefix)
         string.push(mut combined, sug.replacement)
         string.push(mut combined, suffix)
-        let preview_lines = split_note_lines(combined)
-        for i in 0u64 .. list.len(preview_lines) {
+        let raw = string.as_bytes(combined)
+        let mut start: u64 = 0
+        let mut i: u64 = 0
+        while let Some((end, next)) = next_note_line(raw, start) {
             emit_outer_gutter_number(mut out, start_line_idx + 1 + i, outer_padding, cfg)
             emit_border_left(mut out, cfg)
             string.push_char(mut out, ' ')
-            emit_styled_text(mut out, preview_lines[i], cfg.styles.suggestion_add, cfg)
+            emit_styled_text(
+                mut out,
+                string.slice(combined, start, end),
+                cfg.styles.suggestion_add,
+                cfg,
+            )
             string.push_char(mut out, '\n')
+            start = next
+            i += 1
         }
     }
 }

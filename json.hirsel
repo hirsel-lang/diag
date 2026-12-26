@@ -1,46 +1,83 @@
 // Deterministic structured JSON rendering for diagnostics.
 
-fn write_location_json(w: std.json.Writer, mut out: String, depth: u64, loc: Location) {
-    std.json.object(
-        w,
-        mut out,
-        depth,
-        fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
-            std.json.field_u64(w, mut out, mut items, "line", loc.line)
-            std.json.field_u64(w, mut out, mut items, "col", loc.col)
-        },
-    )
+const DIGIT_PAIRS: String =
+    "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+
+type ResolvedStart {
+    loc: Location,
+    line_idx: u64,
+    line_range: Span,
+    floored_start: u64,
 }
 
-fn write_span_json(w: std.json.Writer, mut out: String, depth: u64, s: Span) {
-    std.json.object(
-        w,
-        mut out,
-        depth,
-        fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
-            std.json.field_u64(w, mut out, mut items, "start", s.start)
-            std.json.field_u64(w, mut out, mut items, "end", s.end)
-        },
-    )
+fn push_u64(mut out: String, value: u64) {
+    if value < 10 {
+        let off = value * 2 + 1
+        string.push(mut out, string.slice(DIGIT_PAIRS, off, off + 1))
+    } else if value < 100 {
+        let off = value * 2
+        string.push(mut out, string.slice(DIGIT_PAIRS, off, off + 2))
+    } else {
+        string.push_radix(mut out, value, 10, 0, '0')
+    }
 }
 
-fn find_primary_locus(files: SourceMap, diag: Diagnostic) -> Option[(u64, String, Location)] {
+fn push_json_string(mut out: String, value: String) {
+    if string.is_empty(value) {
+        string.push(mut out, "\"\"")
+        return
+    }
+    std.json.push_quoted(mut out, value)
+}
+
+fn nl_indent(depth: u64) -> String noalloc {
+    match depth {
+        0 => "\n",
+        1 => "\n  ",
+        2 => "\n    ",
+        3 => "\n      ",
+        4 => "\n        ",
+        _ => "\n          ",
+    }
+}
+
+fn comma_indent(depth: u64) -> String noalloc {
+    match depth {
+        1 => ",\n  ",
+        2 => ",\n    ",
+        3 => ",\n      ",
+        4 => ",\n        ",
+        _ => ",\n          ",
+    }
+}
+
+fn find_primary_label(files: SourceMap, diag: Diagnostic) -> Option[(u64, u64, u64)] noalloc {
+    let n = list.len(diag.labels)
+    if n == 0 {
+        return None
+    }
+    let file_count = list.len(files.files)
     let mut best_found = false
     let mut best_style = Secondary
     let mut best_start: u64 = 0
     let mut best_file_id: u64 = 0
-    let mut best_name = string.new()
-    let mut best_loc = Location(line: 1, col: 1)
-    for lbl in diag.labels {
-        let Some(file) = list.get(files.files, lbl.file_id) else {
+    let mut best_idx: u64 = 0
+    for i in 0u64 .. n {
+        let lbl = diag.labels[i]
+        if lbl.file_id >= file_count {
             continue
         }
-        let clamped = clamp_span(lbl.span, string.byte_len(file.source))
+        let src_len = string.byte_len(files.files[lbl.file_id].source)
+        let start = if lbl.span.start > src_len {
+            src_len
+        } else {
+            lbl.span.start
+        }
         let better = if !best_found {
             true
         } else if best_style == Secondary && lbl.style == Primary {
             true
-        } else if best_style == lbl.style && clamped.start < best_start {
+        } else if best_style == lbl.style && start < best_start {
             true
         } else {
             false
@@ -48,266 +85,636 @@ fn find_primary_locus(files: SourceMap, diag: Diagnostic) -> Option[(u64, String
         if better {
             best_found = true
             best_style = lbl.style
-            best_start = clamped.start
+            best_start = start
             best_file_id = lbl.file_id
-            best_name = string.from(file.name)
-            best_loc = file_location(file, clamped.start)
+            best_idx = i
+            if lbl.style == Primary && start == 0 {
+                break
+            }
         }
     }
     if best_found {
-        Some((best_file_id, best_name, best_loc))
+        Some((best_idx, best_file_id, best_start))
     } else {
         None
     }
 }
 
-fn write_diagnostic_json(
-    w: std.json.Writer,
-    mut out: String,
-    depth: u64,
-    files: SourceMap,
-    diag: Diagnostic,
-) {
-    std.json.object(
-        w,
+fn resolve_start(file: SourceFile, offset: u64) -> ResolvedStart {
+    let line_idx = file_line_index(file, offset)
+    let Some(range) = file_line_range(file, line_idx) else {
+        return ResolvedStart(
+            loc: Location(line: 1, col: 1),
+            line_idx: 0,
+            line_range: Span(start: 0, end: 0),
+            floored_start: 0,
+        )
+    }
+    let total = string.byte_len(file.source)
+    let clamped_line_end = if range.end > total {
+        total
+    } else {
+        range.end
+    }
+    let end_index = if offset < clamped_line_end {
+        offset
+    } else {
+        clamped_line_end
+    }
+    let line_start = std.string.floor_boundary(file.source, range.start)
+    if end_index <= range.start {
+        return ResolvedStart(
+            loc: Location(line: line_idx + 1, col: 1),
+            line_idx: line_idx,
+            line_range: range,
+            floored_start: line_start,
+        )
+    }
+    let floored = std.string.floor_boundary(file.source, end_index)
+    let col_idx = string.scalar_count(string.slice(file.source, line_start, floored))
+    ResolvedStart(
+        loc: Location(line: line_idx + 1, col: col_idx + 1),
+        line_idx: line_idx,
+        line_range: range,
+        floored_start: floored,
+    )
+}
+
+fn resolve_end(
+    file: SourceFile,
+    clamped_start: u64,
+    clamped_end: u64,
+    start_info: ResolvedStart,
+) -> Location {
+    if clamped_end == clamped_start {
+        return start_info.loc
+    }
+    let last_line = start_info.line_idx + 1 == list.len(file.line_starts)
+    if last_line || clamped_end < start_info.line_range.end {
+        let total = string.byte_len(file.source)
+        let clamped_line_end = if start_info.line_range.end > total {
+            total
+        } else {
+            start_info.line_range.end
+        }
+        let end_index = if clamped_end < clamped_line_end {
+            clamped_end
+        } else {
+            clamped_line_end
+        }
+        if end_index <= start_info.line_range.start {
+            return Location(line: start_info.line_idx + 1, col: 1)
+        }
+        let floored = std.string.floor_boundary(file.source, end_index)
+        if floored <= start_info.floored_start {
+            return start_info.loc
+        }
+        let delta = string
+            .scalar_count(string.slice(file.source, start_info.floored_start, floored))
+        return Location(line: start_info.loc.line, col: start_info.loc.col + delta)
+    }
+    file_location(file, clamped_end)
+}
+
+fn estimate_diagnostic_json_bytes(diag: Diagnostic, pretty: bool) -> u64 noalloc {
+    let base: u64 = if pretty {
+        200
+    } else {
+        128
+    }
+    let code_len: u64 = match diag.code {
+        Some(c) => string.byte_len(c),
+        None => 0,
+    }
+    let label_count = list.len(diag.labels)
+    let label_unit: u64 = if pretty {
+        280
+    } else {
+        176
+    }
+    let primary_extra: u64 = if label_count > 0 {
+        if pretty {
+            112
+        } else {
+            64
+        }
+    } else {
+        0
+    }
+    let sug_unit: u64 = if pretty {
+        340
+    } else {
+        208
+    }
+    base
+        + code_len
+        + string.byte_len(diag.message)
+        + primary_extra
+        + label_count * label_unit
+        + list.len(diag.notes) * 32
+        + list.len(diag.help) * 32
+        + list.len(diag.suggestions) * sug_unit
+}
+
+fn write_diagnostic_json_compact(mut out: String, files: SourceMap, diag: Diagnostic) {
+    string.push(
         mut out,
-        depth,
-        fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
-            std.json.field_string(w, mut out, mut items, "severity", severity_name(diag.severity))
-            match diag.code {
-                Some(c) => if !string.is_empty(c) {
-                    std.json.field_string(w, mut out, mut items, "code", c)
-                } else {
-                    std.json.write_member(w, mut out, mut items, "code")
-                    std.json.write_null(w, mut out)
-                },
-                None => {
-                    std.json.write_member(w, mut out, mut items, "code")
-                    std.json.write_null(w, mut out)
-                },
-            }
-            std.json.field_string(w, mut out, mut items, "message", diag.message)
-
-            std.json.write_member(w, mut out, mut items, "primary_location")
-            match find_primary_locus(files, diag) {
-                Some((fid, fname, loc)) => {
-                    std.json.object(
-                        w,
-                        mut out,
-                        items.depth,
-                        fn(w: std.json.Writer, mut out: String, mut pitems: std.json.Items) {
-                            std.json.field_u64(w, mut out, mut pitems, "file_id", fid)
-                            std.json.field_string(w, mut out, mut pitems, "file", fname)
-                            std.json.field_u64(w, mut out, mut pitems, "line", loc.line)
-                            std.json.field_u64(w, mut out, mut pitems, "col", loc.col)
-                        },
-                    )
-                },
-                None => std.json.write_null(w, mut out),
-            }
-
-            std.json.write_member(w, mut out, mut items, "labels")
-            std.json.array(
-                w,
-                mut out,
-                items.depth,
-                fn(w: std.json.Writer, mut out: String, mut litems: std.json.Items) {
-                    for lbl in diag.labels {
-                        std.json.element(w, mut out, mut litems)
-                        std.json.object(
-                            w,
-                            mut out,
-                            litems.depth,
-                            fn(w: std.json.Writer, mut out: String, mut fitems: std.json.Items) {
-                                std.json.field_string(
-                                    w,
-                                    mut out,
-                                    mut fitems,
-                                    "style",
-                                    label_style_name(lbl.style),
-                                )
-                                std.json.field_u64(w, mut out, mut fitems, "file_id", lbl.file_id)
-                                match list.get(files.files, lbl.file_id) {
-                                    Some(file) => {
-                                        let clamped = clamp_span(
-                                            lbl.span,
-                                            string.byte_len(file.source),
-                                        )
-                                        let start_loc = file_location(file, clamped.start)
-                                        let end_loc = file_location(file, clamped.end)
-                                        std.json.field_string(
-                                            w,
-                                            mut out,
-                                            mut fitems,
-                                            "file",
-                                            file.name,
-                                        )
-                                        std.json.write_member(w, mut out, mut fitems, "span")
-                                        write_span_json(w, mut out, fitems.depth, clamped)
-                                        std.json.write_member(w, mut out, mut fitems, "start")
-                                        write_location_json(w, mut out, fitems.depth, start_loc)
-                                        std.json.write_member(w, mut out, mut fitems, "end")
-                                        write_location_json(w, mut out, fitems.depth, end_loc)
-                                    },
-                                    None => {
-                                        std.json.write_member(w, mut out, mut fitems, "file")
-                                        std.json.write_null(w, mut out)
-                                        std.json.write_member(w, mut out, mut fitems, "span")
-                                        write_span_json(w, mut out, fitems.depth, lbl.span)
-                                        std.json.write_member(w, mut out, mut fitems, "start")
-                                        std.json.write_null(w, mut out)
-                                        std.json.write_member(w, mut out, mut fitems, "end")
-                                        std.json.write_null(w, mut out)
-                                    },
-                                }
-                                std.json.field_string(
-                                    w,
-                                    mut out,
-                                    mut fitems,
-                                    "message",
-                                    lbl.message,
-                                )
-                            },
-                        )
-                    }
-                },
-            )
-
-            std.json.write_member(w, mut out, mut items, "notes")
-            std.json.array(
-                w,
-                mut out,
-                items.depth,
-                fn(w: std.json.Writer, mut out: String, mut nitems: std.json.Items) {
-                    for n in diag.notes {
-                        std.json.element(w, mut out, mut nitems)
-                        std.json.write_string_value(w, mut out, n)
-                    }
-                },
-            )
-
-            std.json.write_member(w, mut out, mut items, "help")
-            std.json.array(
-                w,
-                mut out,
-                items.depth,
-                fn(w: std.json.Writer, mut out: String, mut hitems: std.json.Items) {
-                    for h in diag.help {
-                        std.json.element(w, mut out, mut hitems)
-                        std.json.write_string_value(w, mut out, h)
-                    }
-                },
-            )
-
-            std.json.write_member(w, mut out, mut items, "suggestions")
-            std.json.array(
-                w,
-                mut out,
-                items.depth,
-                fn(w: std.json.Writer, mut out: String, mut sitems: std.json.Items) {
-                    for sug in diag.suggestions {
-                        std.json.element(w, mut out, mut sitems)
-                        std.json.object(
-                            w,
-                            mut out,
-                            sitems.depth,
-                            fn(w: std.json.Writer, mut out: String, mut fitems: std.json.Items) {
-                                std.json.field_u64(w, mut out, mut fitems, "file_id", sug.file_id)
-                                match list.get(files.files, sug.file_id) {
-                                    Some(file) => {
-                                        let clamped = clamp_span(
-                                            sug.span,
-                                            string.byte_len(file.source),
-                                        )
-                                        let start_loc = file_location(file, clamped.start)
-                                        let end_loc = file_location(file, clamped.end)
-                                        std.json.field_string(
-                                            w,
-                                            mut out,
-                                            mut fitems,
-                                            "file",
-                                            file.name,
-                                        )
-                                        std.json.write_member(w, mut out, mut fitems, "span")
-                                        write_span_json(w, mut out, fitems.depth, clamped)
-                                        std.json.write_member(w, mut out, mut fitems, "start")
-                                        write_location_json(w, mut out, fitems.depth, start_loc)
-                                        std.json.write_member(w, mut out, mut fitems, "end")
-                                        write_location_json(w, mut out, fitems.depth, end_loc)
-                                    },
-                                    None => {
-                                        std.json.write_member(w, mut out, mut fitems, "file")
-                                        std.json.write_null(w, mut out)
-                                        std.json.write_member(w, mut out, mut fitems, "span")
-                                        write_span_json(w, mut out, fitems.depth, sug.span)
-                                        std.json.write_member(w, mut out, mut fitems, "start")
-                                        std.json.write_null(w, mut out)
-                                        std.json.write_member(w, mut out, mut fitems, "end")
-                                        std.json.write_null(w, mut out)
-                                    },
-                                }
-                                std.json.field_string(
-                                    w,
-                                    mut out,
-                                    mut fitems,
-                                    "replacement",
-                                    sug.replacement,
-                                )
-                                std.json.field_string(
-                                    w,
-                                    mut out,
-                                    mut fitems,
-                                    "message",
-                                    sug.message,
-                                )
-                                std.json.field_string(
-                                    w,
-                                    mut out,
-                                    mut fitems,
-                                    "applicability",
-                                    applicability_name(sug.applicability),
-                                )
-                            },
-                        )
-                    }
-                },
-            )
+        match diag.severity {
+            Bug => "{\"severity\":\"bug\",\"code\":",
+            Error => "{\"severity\":\"error\",\"code\":",
+            Warning => "{\"severity\":\"warning\",\"code\":",
+            Note => "{\"severity\":\"note\",\"code\":",
+            Help => "{\"severity\":\"help\",\"code\":",
         },
     )
+    match diag.code {
+        Some(c) => if !string.is_empty(c) {
+            std.json.push_quoted(mut out, c)
+        } else {
+            string.push(mut out, "null")
+        },
+        None => string.push(mut out, "null"),
+    }
+    string.push(mut out, ",\"message\":")
+    push_json_string(mut out, diag.message)
+
+    let mut has_primary = false
+    let mut primary_idx: u64 = 0
+    let mut primary_info = ResolvedStart(
+        loc: Location(line: 1, col: 1),
+        line_idx: 0,
+        line_range: Span(start: 0, end: 0),
+        floored_start: 0,
+    )
+    match find_primary_label(files, diag) {
+        Some((idx, fid, start)) => {
+            let file = files.files[fid]
+            let info = resolve_start(file, start)
+            has_primary = true
+            primary_idx = idx
+            primary_info = info
+            string.push(mut out, ",\"primary_location\":{\"file_id\":")
+            push_u64(mut out, fid)
+            string.push(mut out, ",\"file\":")
+            push_json_string(mut out, file.name)
+            string.push(mut out, ",\"line\":")
+            push_u64(mut out, info.loc.line)
+            string.push(mut out, ",\"col\":")
+            push_u64(mut out, info.loc.col)
+            string.push(mut out, "},\"labels\":[")
+        },
+        None => string.push(mut out, ",\"primary_location\":null,\"labels\":["),
+    }
+
+    for i in 0u64 .. list.len(diag.labels) {
+        let lbl = diag.labels[i]
+        if i > 0 {
+            string.push_char(mut out, ',')
+        }
+        string.push(
+            mut out,
+            match lbl.style {
+                Primary => "{\"style\":\"primary\",\"file_id\":",
+                Secondary => "{\"style\":\"secondary\",\"file_id\":",
+            },
+        )
+        push_u64(mut out, lbl.file_id)
+        match list.get(files.files, lbl.file_id) {
+            Some(file) => {
+                let clamped = clamp_span(lbl.span, string.byte_len(file.source))
+                let start_info = if has_primary && i == primary_idx {
+                    primary_info
+                } else {
+                    resolve_start(file, clamped.start)
+                }
+                let end_loc = resolve_end(file, clamped.start, clamped.end, start_info)
+                string.push(mut out, ",\"file\":")
+                push_json_string(mut out, file.name)
+                string.push(mut out, ",\"span\":{\"start\":")
+                push_u64(mut out, clamped.start)
+                string.push(mut out, ",\"end\":")
+                push_u64(mut out, clamped.end)
+                string.push(mut out, "},\"start\":{\"line\":")
+                push_u64(mut out, start_info.loc.line)
+                string.push(mut out, ",\"col\":")
+                push_u64(mut out, start_info.loc.col)
+                string.push(mut out, "},\"end\":{\"line\":")
+                push_u64(mut out, end_loc.line)
+                string.push(mut out, ",\"col\":")
+                push_u64(mut out, end_loc.col)
+                string.push(mut out, "},\"message\":")
+            },
+            None => {
+                string.push(mut out, ",\"file\":null,\"span\":{\"start\":")
+                push_u64(mut out, lbl.span.start)
+                string.push(mut out, ",\"end\":")
+                push_u64(mut out, lbl.span.end)
+                string.push(mut out, "},\"start\":null,\"end\":null,\"message\":")
+            },
+        }
+        push_json_string(mut out, lbl.message)
+        string.push_char(mut out, '}')
+    }
+
+    string.push(mut out, "],\"notes\":[")
+    for i in 0u64 .. list.len(diag.notes) {
+        if i > 0 {
+            string.push_char(mut out, ',')
+        }
+        push_json_string(mut out, diag.notes[i])
+    }
+
+    string.push(mut out, "],\"help\":[")
+    for i in 0u64 .. list.len(diag.help) {
+        if i > 0 {
+            string.push_char(mut out, ',')
+        }
+        push_json_string(mut out, diag.help[i])
+    }
+
+    string.push(mut out, "],\"suggestions\":[")
+    for i in 0u64 .. list.len(diag.suggestions) {
+        let sug = diag.suggestions[i]
+        if i > 0 {
+            string.push_char(mut out, ',')
+        }
+        string.push(mut out, "{\"file_id\":")
+        push_u64(mut out, sug.file_id)
+        match list.get(files.files, sug.file_id) {
+            Some(file) => {
+                let clamped = clamp_span(sug.span, string.byte_len(file.source))
+                let start_info = resolve_start(file, clamped.start)
+                let end_loc = resolve_end(file, clamped.start, clamped.end, start_info)
+                string.push(mut out, ",\"file\":")
+                push_json_string(mut out, file.name)
+                string.push(mut out, ",\"span\":{\"start\":")
+                push_u64(mut out, clamped.start)
+                string.push(mut out, ",\"end\":")
+                push_u64(mut out, clamped.end)
+                string.push(mut out, "},\"start\":{\"line\":")
+                push_u64(mut out, start_info.loc.line)
+                string.push(mut out, ",\"col\":")
+                push_u64(mut out, start_info.loc.col)
+                string.push(mut out, "},\"end\":{\"line\":")
+                push_u64(mut out, end_loc.line)
+                string.push(mut out, ",\"col\":")
+                push_u64(mut out, end_loc.col)
+                string.push(mut out, "},\"replacement\":")
+            },
+            None => {
+                string.push(mut out, ",\"file\":null,\"span\":{\"start\":")
+                push_u64(mut out, sug.span.start)
+                string.push(mut out, ",\"end\":")
+                push_u64(mut out, sug.span.end)
+                string.push(mut out, "},\"start\":null,\"end\":null,\"replacement\":")
+            },
+        }
+        push_json_string(mut out, sug.replacement)
+        string.push(mut out, ",\"message\":")
+        push_json_string(mut out, sug.message)
+        string.push(
+            mut out,
+            match sug.applicability {
+                MachineApplicable => ",\"applicability\":\"machine-applicable\"}",
+                MaybeIncorrect => ",\"applicability\":\"maybe-incorrect\"}",
+                HasPlaceholders => ",\"applicability\":\"has-placeholders\"}",
+                Unspecified => ",\"applicability\":\"unspecified\"}",
+            },
+        )
+    }
+    string.push(mut out, "]}")
+}
+
+fn write_pretty_span(mut out: String, i3: String, i4: String, ci4: String, s: Span) {
+    string.push(mut out, "{")
+    string.push(mut out, i4)
+    string.push(mut out, "\"start\": ")
+    push_u64(mut out, s.start)
+    string.push(mut out, ci4)
+    string.push(mut out, "\"end\": ")
+    push_u64(mut out, s.end)
+    string.push(mut out, i3)
+    string.push_char(mut out, '}')
+}
+
+fn write_pretty_location(mut out: String, i3: String, i4: String, ci4: String, loc: Location) {
+    string.push(mut out, "{")
+    string.push(mut out, i4)
+    string.push(mut out, "\"line\": ")
+    push_u64(mut out, loc.line)
+    string.push(mut out, ci4)
+    string.push(mut out, "\"col\": ")
+    push_u64(mut out, loc.col)
+    string.push(mut out, i3)
+    string.push_char(mut out, '}')
+}
+
+fn write_diagnostic_json_pretty(mut out: String, depth: u64, files: SourceMap, diag: Diagnostic) {
+    let i0 = nl_indent(depth)
+    let i1 = nl_indent(depth + 1)
+    let i2 = nl_indent(depth + 2)
+    let i3 = nl_indent(depth + 3)
+    let i4 = nl_indent(depth + 4)
+    let ci1 = comma_indent(depth + 1)
+    let ci2 = comma_indent(depth + 2)
+    let ci3 = comma_indent(depth + 3)
+    let ci4 = comma_indent(depth + 4)
+
+    string.push_char(mut out, '{')
+    string.push(mut out, i1)
+    string.push(
+        mut out,
+        match diag.severity {
+            Bug => "\"severity\": \"bug\"",
+            Error => "\"severity\": \"error\"",
+            Warning => "\"severity\": \"warning\"",
+            Note => "\"severity\": \"note\"",
+            Help => "\"severity\": \"help\"",
+        },
+    )
+    string.push(mut out, ci1)
+    string.push(mut out, "\"code\": ")
+    match diag.code {
+        Some(c) => if !string.is_empty(c) {
+            std.json.push_quoted(mut out, c)
+        } else {
+            string.push(mut out, "null")
+        },
+        None => string.push(mut out, "null"),
+    }
+    string.push(mut out, ci1)
+    string.push(mut out, "\"message\": ")
+    push_json_string(mut out, diag.message)
+
+    let mut has_primary = false
+    let mut primary_idx: u64 = 0
+    let mut primary_info = ResolvedStart(
+        loc: Location(line: 1, col: 1),
+        line_idx: 0,
+        line_range: Span(start: 0, end: 0),
+        floored_start: 0,
+    )
+    string.push(mut out, ci1)
+    match find_primary_label(files, diag) {
+        Some((idx, fid, start)) => {
+            let file = files.files[fid]
+            let info = resolve_start(file, start)
+            has_primary = true
+            primary_idx = idx
+            primary_info = info
+            string.push(mut out, "\"primary_location\": {")
+            string.push(mut out, i2)
+            string.push(mut out, "\"file_id\": ")
+            push_u64(mut out, fid)
+            string.push(mut out, ci2)
+            string.push(mut out, "\"file\": ")
+            push_json_string(mut out, file.name)
+            string.push(mut out, ci2)
+            string.push(mut out, "\"line\": ")
+            push_u64(mut out, info.loc.line)
+            string.push(mut out, ci2)
+            string.push(mut out, "\"col\": ")
+            push_u64(mut out, info.loc.col)
+            string.push(mut out, i1)
+            string.push_char(mut out, '}')
+        },
+        None => string.push(mut out, "\"primary_location\": null"),
+    }
+
+    string.push(mut out, ci1)
+    if list.is_empty(diag.labels) {
+        string.push(mut out, "\"labels\": []")
+    } else {
+        string.push(mut out, "\"labels\": [")
+        for i in 0u64 .. list.len(diag.labels) {
+            let lbl = diag.labels[i]
+            string.push(
+                mut out,
+                if i == 0 {
+                    i2
+                } else {
+                    ci2
+                },
+            )
+            string.push_char(mut out, '{')
+            string.push(mut out, i3)
+            string.push(
+                mut out,
+                match lbl.style {
+                    Primary => "\"style\": \"primary\"",
+                    Secondary => "\"style\": \"secondary\"",
+                },
+            )
+            string.push(mut out, ci3)
+            string.push(mut out, "\"file_id\": ")
+            push_u64(mut out, lbl.file_id)
+            match list.get(files.files, lbl.file_id) {
+                Some(file) => {
+                    let clamped = clamp_span(lbl.span, string.byte_len(file.source))
+                    let start_info = if has_primary && i == primary_idx {
+                        primary_info
+                    } else {
+                        resolve_start(file, clamped.start)
+                    }
+                    let end_loc = resolve_end(file, clamped.start, clamped.end, start_info)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"file\": ")
+                    push_json_string(mut out, file.name)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"span\": ")
+                    write_pretty_span(mut out, i3, i4, ci4, clamped)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"start\": ")
+                    write_pretty_location(mut out, i3, i4, ci4, start_info.loc)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"end\": ")
+                    write_pretty_location(mut out, i3, i4, ci4, end_loc)
+                },
+                None => {
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"file\": null")
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"span\": ")
+                    write_pretty_span(mut out, i3, i4, ci4, lbl.span)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"start\": null")
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"end\": null")
+                },
+            }
+            string.push(mut out, ci3)
+            string.push(mut out, "\"message\": ")
+            push_json_string(mut out, lbl.message)
+            string.push(mut out, i2)
+            string.push_char(mut out, '}')
+        }
+        string.push(mut out, i1)
+        string.push_char(mut out, ']')
+    }
+
+    string.push(mut out, ci1)
+    if list.is_empty(diag.notes) {
+        string.push(mut out, "\"notes\": []")
+    } else {
+        string.push(mut out, "\"notes\": [")
+        for i in 0u64 .. list.len(diag.notes) {
+            string.push(
+                mut out,
+                if i == 0 {
+                    i2
+                } else {
+                    ci2
+                },
+            )
+            push_json_string(mut out, diag.notes[i])
+        }
+        string.push(mut out, i1)
+        string.push_char(mut out, ']')
+    }
+
+    string.push(mut out, ci1)
+    if list.is_empty(diag.help) {
+        string.push(mut out, "\"help\": []")
+    } else {
+        string.push(mut out, "\"help\": [")
+        for i in 0u64 .. list.len(diag.help) {
+            string.push(
+                mut out,
+                if i == 0 {
+                    i2
+                } else {
+                    ci2
+                },
+            )
+            push_json_string(mut out, diag.help[i])
+        }
+        string.push(mut out, i1)
+        string.push_char(mut out, ']')
+    }
+
+    string.push(mut out, ci1)
+    if list.is_empty(diag.suggestions) {
+        string.push(mut out, "\"suggestions\": []")
+    } else {
+        string.push(mut out, "\"suggestions\": [")
+        for i in 0u64 .. list.len(diag.suggestions) {
+            let sug = diag.suggestions[i]
+            string.push(
+                mut out,
+                if i == 0 {
+                    i2
+                } else {
+                    ci2
+                },
+            )
+            string.push_char(mut out, '{')
+            string.push(mut out, i3)
+            string.push(mut out, "\"file_id\": ")
+            push_u64(mut out, sug.file_id)
+            match list.get(files.files, sug.file_id) {
+                Some(file) => {
+                    let clamped = clamp_span(sug.span, string.byte_len(file.source))
+                    let start_info = resolve_start(file, clamped.start)
+                    let end_loc = resolve_end(file, clamped.start, clamped.end, start_info)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"file\": ")
+                    push_json_string(mut out, file.name)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"span\": ")
+                    write_pretty_span(mut out, i3, i4, ci4, clamped)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"start\": ")
+                    write_pretty_location(mut out, i3, i4, ci4, start_info.loc)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"end\": ")
+                    write_pretty_location(mut out, i3, i4, ci4, end_loc)
+                },
+                None => {
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"file\": null")
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"span\": ")
+                    write_pretty_span(mut out, i3, i4, ci4, sug.span)
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"start\": null")
+                    string.push(mut out, ci3)
+                    string.push(mut out, "\"end\": null")
+                },
+            }
+            string.push(mut out, ci3)
+            string.push(mut out, "\"replacement\": ")
+            push_json_string(mut out, sug.replacement)
+            string.push(mut out, ci3)
+            string.push(mut out, "\"message\": ")
+            push_json_string(mut out, sug.message)
+            string.push(mut out, ci3)
+            string.push(
+                mut out,
+                match sug.applicability {
+                    MachineApplicable => "\"applicability\": \"machine-applicable\"",
+                    MaybeIncorrect => "\"applicability\": \"maybe-incorrect\"",
+                    HasPlaceholders => "\"applicability\": \"has-placeholders\"",
+                    Unspecified => "\"applicability\": \"unspecified\"",
+                },
+            )
+            string.push(mut out, i2)
+            string.push_char(mut out, '}')
+        }
+        string.push(mut out, i1)
+        string.push_char(mut out, ']')
+    }
+
+    string.push(mut out, i0)
+    string.push_char(mut out, '}')
 }
 
 /// Renders one diagnostic as a deterministic JSON object (compact or two-space pretty).
 pub fn render_json(files: SourceMap, diag: Diagnostic, pretty: bool) -> String {
-    let mut out = string.new()
-    std.json.write(
-        mut out,
-        pretty,
-        fn(w: std.json.Writer, mut out: String) {
-            write_diagnostic_json(w, mut out, 0, files, diag)
-        },
-    )
+    let mut out = string.with_capacity(estimate_diagnostic_json_bytes(diag, pretty))
+    if pretty {
+        write_diagnostic_json_pretty(mut out, 0, files, diag)
+    } else {
+        write_diagnostic_json_compact(mut out, files, diag)
+    }
     out
 }
 
 /// Renders a list of diagnostics as a deterministic JSON array.
 pub fn render_all_json(files: SourceMap, diags: List[Diagnostic], pretty: bool) -> String {
-    let mut out = string.new()
-    std.json.write(
-        mut out,
-        pretty,
-        fn(w: std.json.Writer, mut out: String) {
-            std.json.array(
-                w,
+    let n = list.len(diags)
+    if n == 0 {
+        return string.from("[]")
+    }
+    let mut cap: u64 = 2 + n
+    if pretty {
+        cap += 3 * n + 2
+    }
+    for d in diags {
+        cap += estimate_diagnostic_json_bytes(d, pretty)
+    }
+    let mut out = string.with_capacity(cap)
+    string.push_char(mut out, '[')
+    if pretty {
+        for i in 0u64 .. n {
+            string.push(
                 mut out,
-                0,
-                fn(w: std.json.Writer, mut out: String, mut items: std.json.Items) {
-                    for d in diags {
-                        std.json.element(w, mut out, mut items)
-                        write_diagnostic_json(w, mut out, items.depth, files, d)
-                    }
+                if i == 0 {
+                    "\n  "
+                } else {
+                    ",\n  "
                 },
             )
-        },
-    )
+            write_diagnostic_json_pretty(mut out, 1, files, diags[i])
+        }
+        string.push(mut out, "\n]")
+    } else {
+        for i in 0u64 .. n {
+            if i > 0 {
+                string.push_char(mut out, ',')
+            }
+            write_diagnostic_json_compact(mut out, files, diags[i])
+        }
+        string.push_char(mut out, ']')
+    }
     out
 }
