@@ -171,6 +171,58 @@ fn custom_ellipsis_break_and_sanitization() -> Result[(), String] {
 }
 
 @test
+fn context_windows_stop_at_file_boundaries() -> Result[(), String] {
+    let max = 0xffff_ffff_ffff_ffffu64
+    for count in [1u64, 2u64, 9u64, 10u64, 11u64] {
+        let mut src = string.new()
+        for i in 0u64 .. count {
+            if i > 0 {
+                string.push_char(mut src, '\n')
+            }
+            string.push(mut src, "row[\(i)]")
+        }
+        let files = diag.source_map_single("context", src)
+        let starts = files.files[0].line_starts
+        let last = count - 1
+        let mid = count / 2
+        let windows = [0u64, 1u64, last, count, max - 1, max]
+        for (lo, hi) in [(0u64, 0u64), (mid, mid), (last, last), (0u64, last)] {
+            let d = diag.with_label(
+                diag.error("context"),
+                diag.primary(0, starts[lo], starts[hi] + 1, "here"),
+            )
+            for base in [diag.default_config(), diag.ascii_config(), diag.ansi_config()] {
+                for before in windows {
+                    for after in windows {
+                        let mut cfg = clone(base)
+                        cfg.before_label_lines = before
+                        cfg.after_label_lines = after
+                        cfg.start_context_lines = max
+                        cfg.end_context_lines = max - 1
+                        let out = term.color_policy.strip_ansi(diag.render(files, d, cfg))
+                        for i in 0u64 .. count {
+                            let visible = if i < lo {
+                                lo - i <= before
+                            } else if i > hi {
+                                i - hi <= after
+                            } else {
+                                true
+                            }
+                            if std.string.contains(out, "row[\(i)]") != visible {
+                                return Error(
+                                    "unexpected context at \(i), before=\(before), after=\(after)\n\(out)",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+@test
 fn out_of_bounds_clamping_and_try_render() -> Result[(), String] {
     let files = diag.source_map_single("tiny.hirsel", "ab")
     let oob_diag = diag.with_suggestion(

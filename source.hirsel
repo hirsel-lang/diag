@@ -199,15 +199,9 @@ pub fn column_index(source: String, line_range: Span, byte_offset: u64) -> u64 {
     if end_index <= line_range.start {
         return 0
     }
-    let mut count: u64 = 0
-    let mut i = line_range.start
-    while i < end_index {
-        if std.string.is_boundary(source, i + 1) {
-            count += 1
-        }
-        i += 1
-    }
-    count
+    let start = std.string.floor_boundary(source, line_range.start)
+    let end = std.string.floor_boundary(source, end_index)
+    string.scalar_count(string.slice(source, start, end))
 }
 
 /// 1-based `(line, col)` location of `byte_offset` in `file`.

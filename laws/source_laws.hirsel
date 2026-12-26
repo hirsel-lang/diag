@@ -110,6 +110,30 @@ fn utf8_column_index_codespan_vector() -> Result[(), String] {
 }
 
 @test
+fn columns_count_completed_scalars_at_arbitrary_offsets() -> Result[(), String] {
+    for src in ["", "abc", "é日🐄a\u{301}🗻", "a long enough ASCII prefix to span a vector and a 🐄"] {
+        let n = string.byte_len(src)
+        for start in 0u64 .. n + 2 {
+            for end in 0u64 .. n + 2 {
+                let mut want = 0u64
+                for at in 0u64 .. n + 2 {
+                    if start < at && at <= end && std.string.is_boundary(src, at) {
+                        want += 1
+                    }
+                    let got = diag.column_index(src, diag.span(start, end), at)
+                    if got != want {
+                        return Error(
+                            "column \(start)..\(end) at \(at) was \(got), expected \(want)",
+                        )
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+@test
 fn binary_search_large_file_and_clamping() -> Result[(), String] {
     let mut src = string.new()
     for i in 0u64 .. 300 {
