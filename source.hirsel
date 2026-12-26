@@ -89,24 +89,54 @@ pub fn clamp_span(s: Span, source_len: u64) -> Span {
 pub fn compute_line_starts(source: String) -> List[u64] {
     let raw = string.as_bytes(source)
     let n = list.len(raw)
-    let mut starts: List[u64] = list.new()
+    if n >= 32 {
+        return compute_line_starts_long(raw)
+    }
+    let mut starts: List[u64] = list.with_capacity(4)
     list.push(mut starts, 0)
-    let mut i: u64 = 0
+    let mut i = 0u64
     while i < n {
         let b = raw[i]
-        if b == b'\n' {
-            list.push(mut starts, i + 1)
-            i += 1
-        } else if b == b'\r' {
-            if i + 1 < n && raw[i + 1] == b'\n' {
-                list.push(mut starts, i + 2)
-                i += 2
-            } else {
-                list.push(mut starts, i + 1)
+        i += 1
+        if b == b'\r' {
+            if i < n && raw[i] == b'\n' {
                 i += 1
             }
-        } else {
-            i += 1
+        } else if b != b'\n' {
+            continue
+        }
+        list.push(mut starts, i)
+    }
+    starts
+}
+
+fn compute_line_starts_long(raw: Bytes) -> List[u64] {
+    let n = list.len(raw)
+    let Some(first) = list.find_byte2(raw, 0, n, b'\r', b'\n') else {
+        return [0u64]
+    }
+    let mut starts: List[u64] = list.with_capacity(min_u64(n - first + 1, 64))
+    list.push(mut starts, 0)
+    let mut i = first
+    while n - i > 16 {
+        let block: Simd[u8, 16] = list.lanes(raw, i)
+        let next: Simd[u8, 16] = list.lanes(raw, i + 1)
+        let lf = simd.bitmask(simd.eq(block, simd.splat(b'\n')))
+        let cr = simd.bitmask(simd.eq(block, simd.splat(b'\r')))
+        let next_lf = simd.bitmask(simd.eq(next, simd.splat(b'\n')))
+        let mut breaks = lf | (cr & ~next_lf)
+        while breaks != 0 {
+            let offset: u64 = int.widen(int.trailing_zeros(breaks))
+            list.push(mut starts, i + offset + 1)
+            breaks = breaks & (breaks - 1)
+        }
+        i += 16
+    }
+    while i < n {
+        let b = raw[i]
+        i += 1
+        if b == b'\n' || (b == b'\r' && (i == n || raw[i] != b'\n')) {
+            list.push(mut starts, i)
         }
     }
     starts

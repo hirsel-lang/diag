@@ -4,7 +4,7 @@ type SingleLabel {
     style: LabelStyle,
     start: u64,
     end: u64,
-    message: String,
+    label: u64,
 }
 
 type MultiKind = Top(u64) | Left | Bottom(u64, u64)
@@ -33,8 +33,6 @@ type MultiSpan {
 type LabeledFile {
     file_id: u64,
     start: u64,
-    name: String,
-    location: Location,
     lines: List[SnippetLine],
     multi_spans: List[MultiSpan],
     max_label_style: LabelStyle,
@@ -242,6 +240,15 @@ fn emit_label_multi_left(
     underline: Option[LabelStyle],
     cfg: Config,
 ) {
+    if cfg.color == Never {
+        if option.is_some(underline) {
+            string.push(mut out, cfg.chars.multi_top)
+        } else {
+            string.push_char(mut out, ' ')
+        }
+        string.push(mut out, cfg.chars.multi_left)
+        return
+    }
     match underline {
         None => string.push_char(mut out, ' '),
         Some(ul_style) => {
@@ -379,8 +386,8 @@ fn emit_snippet_help(mut out: String, outer_padding: u64, message: String, cfg: 
     }
 }
 
-fn is_hanging(single_labels: List[SingleLabel], idx: u64, trailing_idx: Option[u64]) -> bool {
-    if string.is_empty(single_labels[idx].message) {
+fn is_hanging(label: Label, idx: u64, trailing_idx: Option[u64]) -> bool {
+    if string.is_empty(label.message) {
         return false
     }
     match trailing_idx {
@@ -621,8 +628,12 @@ fn emit_snippet_source(
     cfg: Config,
 ) {
     let source = trim_line_end(raw_source)
-    let lead_ws = leading_whitespace_bytes(source)
     let mlen = list.len(multi_labels)
+    let lead_ws = if mlen == 0 {
+        0
+    } else {
+        leading_whitespace_bytes(source)
+    }
     let slen = list.len(single_labels)
     let primary_st = styles_label(cfg.styles, severity, Primary)
 
@@ -810,13 +821,14 @@ fn emit_snippet_source(
 
         for i in 0u64 .. slen {
             let lbl = single_labels[i]
-            if !string.is_empty(lbl.message) {
+            let has_message = !string.is_empty(labels[lbl.label].message)
+            if has_message {
                 num_messages += 1
             }
             max_label_start = max_u64(max_label_start, lbl.start)
             max_label_end = max_u64(max_label_end, lbl.end)
             if lbl.end == max_label_end {
-                if string.is_empty(lbl.message) {
+                if !has_message {
                     trailing_idx = None
                 } else {
                     trailing_idx = Some(i)
@@ -969,7 +981,7 @@ fn emit_snippet_source(
             string.push_char(mut out, ' ')
             emit_styled_text(
                 mut out,
-                single_labels[t_idx].message,
+                labels[single_labels[t_idx].label].message,
                 styles_label(cfg.styles, severity, single_labels[t_idx].style),
                 cfg,
             )
@@ -987,7 +999,7 @@ fn emit_snippet_source(
                 HangingPointer,
             ] = list.with_capacity(num_messages - trailing_count)
             for i in 0u64 .. slen {
-                if is_hanging(single_labels, i, trailing_idx) {
+                if is_hanging(labels[single_labels[i].label], i, trailing_idx) {
                     list.push(
                         mut hanging,
                         HangingPointer(
@@ -1020,7 +1032,7 @@ fn emit_snippet_source(
                 string.push(mut out, string.slice(pointer_buf, 0, prefix_ends[rev]))
                 emit_styled_text(
                     mut out,
-                    single_labels[orig].message,
+                    labels[single_labels[orig].label].message,
                     styles_label(cfg.styles, severity, single_labels[orig].style),
                     cfg,
                 )
@@ -1212,13 +1224,21 @@ fn emit_suggestion_preview(
     }
 }
 
-fn find_or_insert_line(
-    mut lf: LabeledFile,
-    line_idx: u64,
-    line_range: Span,
-    line_number: u64,
-) -> u64 {
+fn snippet_line(line_idx: u64, line_range: Span) -> SnippetLine {
+    SnippetLine(
+        line_index: line_idx,
+        line_number: line_idx + 1,
+        range: line_range,
+        single_labels: list.new(),
+    )
+}
+
+fn find_or_insert_line(mut lf: LabeledFile, line_idx: u64, line_range: Span) -> u64 {
     let n = list.len(lf.lines)
+    if n == 0 || line_idx > lf.lines[n - 1].line_index {
+        list.push(mut lf.lines, snippet_line(line_idx, line_range))
+        return n
+    }
     let mut low: u64 = 0
     let mut high: u64 = n
     while low < high {
@@ -1232,34 +1252,26 @@ fn find_or_insert_line(
             return mid
         }
     }
-    std.list.insert(
-        mut lf.lines,
-        low,
-        SnippetLine(
-            line_index: line_idx,
-            line_number: line_number,
-            range: line_range,
-            single_labels: list.new(),
-        ),
-    )
+    std.list.insert(mut lf.lines, low, snippet_line(line_idx, line_range))
     low
 }
 
 fn show_line(mut lf: LabeledFile, file: SourceFile, line_idx: u64) -> u64 {
     let range = option.unwrap(file_line_range(file, line_idx))
-    find_or_insert_line(mut lf, line_idx, range, line_idx + 1)
+    find_or_insert_line(mut lf, line_idx, range)
 }
 
 fn fill_lines(mut lf: LabeledFile, file: SourceFile) {
-    let mut li: u64 = 1
-    while li < list.len(lf.lines) {
-        let before = lf.lines[li - 1].line_index
-        if lf.lines[li].line_index == before + 2 {
-            let _ = show_line(mut lf, file, before + 1)
+    let n = list.len(lf.lines)
+    let mut gaps = 0u64
+    let mut first_gap = n
+    for li in 0u64 .. n {
+        if li > 0 && lf.lines[li].line_index == lf.lines[li - 1].line_index + 2 {
+            if gaps == 0 {
+                first_gap = li
+            }
+            gaps += 1
         }
-        li += 1
-    }
-    for li in 0u64 .. list.len(lf.lines) {
         if list.len(lf.lines[li].single_labels) > 1 {
             // Equal spans print in input order during reverse hanging iteration.
             std.list.reverse(mut lf.lines[li].single_labels)
@@ -1275,9 +1287,43 @@ fn fill_lines(mut lf: LabeledFile, file: SourceFile) {
             )
         }
     }
+    if gaps == 0 {
+        return
+    }
+    if gaps == 1 {
+        let idx = lf.lines[first_gap].line_index - 1
+        let range = option.unwrap(file_line_range(file, idx))
+        std.list.insert(mut lf.lines, first_gap, snippet_line(idx, range))
+        return
+    }
+    let lines = replace(mut lf.lines, list.with_capacity(n + gaps))
+    for take line in take lines {
+        let idx = line.line_index
+        let len = list.len(lf.lines)
+        if len > 0 && idx == lf.lines[len - 1].line_index + 2 {
+            let range = option.unwrap(file_line_range(file, idx - 1))
+            list.push(mut lf.lines, snippet_line(idx - 1, range))
+        }
+        list.push(mut lf.lines, take line)
+    }
+}
+
+fn emit_rich_notes(mut out: String, outer_padding: u64, diag: Diagnostic, cfg: Config) {
+    for n in diag.notes {
+        emit_snippet_note(mut out, outer_padding, n, cfg)
+    }
+    for h in diag.help {
+        emit_snippet_help(mut out, outer_padding, h, cfg)
+    }
 }
 
 fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Config) {
+    if list.is_empty(diag.labels) && list.is_empty(diag.suggestions) {
+        emit_header(mut out, None, diag.severity, diag.code, diag.message, cfg)
+        emit_rich_notes(mut out, 0, diag, cfg)
+        string.push_char(mut out, '\n')
+        return
+    }
     let mut labeled_files: List[LabeledFile] = list.new()
     let mut positions: Map[u64, u64] = map.new()
     let mut outer_padding: u64 = 0
@@ -1289,11 +1335,13 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
         }
         let clamped = clamp_span(lbl.span, string.byte_len(file.source))
         let start_line_idx = file_line_index(file, clamped.start)
-        let start_line_num = start_line_idx + 1
         let start_line_range = option.unwrap(file_line_range(file, start_line_idx))
-        let end_line_idx = file_line_index(file, clamped.end)
+        let end_line_idx = if clamped.start == clamped.end || clamped.end < start_line_range.end {
+            start_line_idx
+        } else {
+            file_line_index(file, clamped.end)
+        }
         let end_line_num = end_line_idx + 1
-        let end_line_range = option.unwrap(file_line_range(file, end_line_idx))
 
         let file_pos = if list.is_empty(labeled_files) || labeled_files[0].file_id == lbl.file_id {
             0
@@ -1312,8 +1360,6 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
                 LabeledFile(
                     file_id: lbl.file_id,
                     start: clamped.start,
-                    name: string.from(file.name),
-                    location: file_location(file, clamped.start),
                     lines: list.new(),
                     multi_spans: list.new(),
                     max_label_style: lbl.style,
@@ -1326,7 +1372,6 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
                 && clamped.start < labeled_files[file_pos].start
             if is_higher || is_earlier {
                 labeled_files[file_pos].start = clamped.start
-                labeled_files[file_pos].location = file_location(file, clamped.start)
                 labeled_files[file_pos].max_label_style = lbl.style
             }
         }
@@ -1351,19 +1396,18 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
                 mut labeled_files[file_pos],
                 start_line_idx,
                 start_line_range,
-                start_line_num,
             )
             list.push(
                 mut labeled_files[file_pos].lines[lpos].single_labels,
-                SingleLabel(
-                    style: lbl.style,
-                    start: label_start,
-                    end: label_end,
-                    message: string.from(lbl.message),
-                ),
+                SingleLabel(style: lbl.style, start: label_start, end: label_end, label: label_idx),
             )
         } else {
-            let _ = show_line(mut labeled_files[file_pos], file, start_line_idx)
+            let end_line_range = option.unwrap(file_line_range(file, end_line_idx))
+            let _ = find_or_insert_line(
+                mut labeled_files[file_pos],
+                start_line_idx,
+                start_line_range,
+            )
             let head = min_u64(
                 int.saturating_add(start_line_idx + 1, cfg.start_context_lines),
                 end_line_idx,
@@ -1375,7 +1419,7 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
             for line_idx in tail .. end_line_idx {
                 let _ = show_line(mut labeled_files[file_pos], file, line_idx)
             }
-            let _ = show_line(mut labeled_files[file_pos], file, end_line_idx)
+            let _ = find_or_insert_line(mut labeled_files[file_pos], end_line_idx, end_line_range)
             list.push(
                 mut labeled_files[file_pos].multi_spans,
                 MultiSpan(
@@ -1390,6 +1434,10 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
     }
 
     for fi in 0u64 .. list.len(labeled_files) {
+        if list.len(labeled_files[fi].lines) == 1
+            && list.len(labeled_files[fi].lines[0].single_labels) <= 1 {
+            continue
+        }
         let file = files.files[labeled_files[fi].file_id]
         fill_lines(mut labeled_files[fi], file)
     }
@@ -1419,26 +1467,51 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
         let mut multi: List[MultiEntry] = list.with_capacity(num_multi_labels)
 
         if !list.is_empty(lf.lines) {
-            emit_snippet_start(mut out, outer_padding, lf.name, lf.location, cfg)
+            let loc = file_location(file, lf.start)
+            emit_snippet_start(mut out, outer_padding, file.name, loc, cfg)
             emit_snippet_empty(mut out, outer_padding, diag.severity, num_multi_labels, multi, cfg)
         }
 
+        let mut ordered = num_multi_labels >= 16
+        if ordered {
+            for si in 1u64 .. num_multi_labels {
+                if lf.multi_spans[si].first < lf.multi_spans[si - 1].first {
+                    ordered = false
+                    break
+                }
+            }
+        }
+        let mut first_span = 0u64
         for li in 0u64 .. list.len(lf.lines) {
             let line = lf.lines[li]
-            list.clear(mut multi)
-            for si in 0u64 .. num_multi_labels {
-                let s = lf.multi_spans[si]
-                if line.line_index < s.first || line.line_index > s.last {
-                    continue
+            if num_multi_labels > 0 {
+                list.clear(mut multi)
+                for si in first_span .. num_multi_labels {
+                    let s = lf.multi_spans[si]
+                    if line.line_index < s.first {
+                        if ordered {
+                            break
+                        }
+                        continue
+                    }
+                    if line.line_index > s.last {
+                        if si == first_span {
+                            first_span += 1
+                        }
+                        continue
+                    }
+                    let kind = if line.line_index == s.first {
+                        Top(s.start)
+                    } else if line.line_index == s.last {
+                        Bottom(s.end, s.label)
+                    } else {
+                        Left
+                    }
+                    list.push(
+                        mut multi,
+                        MultiEntry(index: si, style: diag.labels[s.label].style, kind),
+                    )
                 }
-                let kind = if line.line_index == s.first {
-                    Top(s.start)
-                } else if line.line_index == s.last {
-                    Bottom(s.end, s.label)
-                } else {
-                    Left
-                }
-                list.push(mut multi, MultiEntry(index: si, style: diag.labels[s.label].style, kind))
             }
             if li > 0 && line.line_index > lf.lines[li - 1].line_index + 1 {
                 emit_snippet_break(
@@ -1471,14 +1544,11 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
         }
     }
 
-    for n in diag.notes {
-        emit_snippet_note(mut out, outer_padding, n, cfg)
-    }
-    for h in diag.help {
-        emit_snippet_help(mut out, outer_padding, h, cfg)
-    }
-    for sug in diag.suggestions {
-        emit_suggestion_preview(mut out, outer_padding, files, sug, cfg)
+    if has_trailing {
+        emit_rich_notes(mut out, outer_padding, diag, cfg)
+        for sug in diag.suggestions {
+            emit_suggestion_preview(mut out, outer_padding, files, sug, cfg)
+        }
     }
     string.push_char(mut out, '\n')
 }
@@ -1541,7 +1611,11 @@ fn check_file_ids(files: SourceMap, diag: Diagnostic) -> Result[(), DiagError] {
 /// Renders one diagnostic according to `cfg`. Out-of-bounds spans are clamped
 /// and unknown file IDs are skipped without panicking.
 pub fn render(files: SourceMap, diag: Diagnostic, cfg: Config) -> String {
-    let mut out = string.new()
+    let mut out = if cfg.display_style == Rich {
+        string.with_capacity(128)
+    } else {
+        string.new()
+    }
     match cfg.display_style {
         Rich => render_rich_into(mut out, files, diag, cfg),
         Medium => render_short_into(mut out, files, diag, true, cfg),

@@ -94,6 +94,33 @@ fn line_starts_lf_crlf_cr_and_empty() -> Result[(), String] {
 }
 
 @test
+fn line_starts_across_scan_boundaries() -> Result[(), String] {
+    for prefix in 0u64 .. 66 {
+        let mut line = string.new()
+        string.push_fill(mut line, 'x', prefix)
+        if diag.compute_line_starts(line) != [0u64] {
+            return Error("unexpected break in a \(prefix)-byte line")
+        }
+        string.push_char(mut line, '\r')
+        if diag.compute_line_starts(line) != [0u64, prefix + 1] {
+            return Error("missed final CR at \(prefix)")
+        }
+        string.push_char(mut line, '\n')
+        for gap in 0u64 .. 34 {
+            let mut source = string.from(line)
+            string.push_fill(mut source, 'y', gap)
+            string.push(mut source, "\r\n\r\r\n\n")
+            let at = prefix + 2 + gap
+            let expected: List[u64] = [0, prefix + 2, at + 2, at + 3, at + 5, at + 6]
+            if diag.compute_line_starts(source) != expected {
+                return Error("wrong offsets for breaks at \(prefix) and \(at)")
+            }
+        }
+    }
+    Ok(())
+}
+
+@test
 fn utf8_column_index_codespan_vector() -> Result[(), String] {
     // Exact codespan-reporting doc test vector: "\n\n🗻∈🌏\n\n"
     let src = "\n\n🗻∈🌏\n\n"
