@@ -250,7 +250,7 @@ fn out_of_bounds_clamping_and_try_render() -> Result[(), String] {
     let _ = diag.render_plain(files, missing_lbl)
     match diag.try_render(files, missing_lbl, diag.default_config()) {
         Error(diag.MissingFile(42)) => {},
-        _ => return Error("expected MissingFile(42) for missing label file_id"),
+        Ok(..) | Error(..) => return Error("expected MissingFile(42) for missing label file_id"),
     }
 
     let missing_sug = diag.with_suggestion(
@@ -259,7 +259,8 @@ fn out_of_bounds_clamping_and_try_render() -> Result[(), String] {
     )
     match diag.try_render(files, missing_sug, diag.default_config()) {
         Error(diag.MissingFile(7)) => {},
-        _ => return Error("expected MissingFile(7) for missing suggestion file_id"),
+        Ok(..)
+            | Error(..) => return Error("expected MissingFile(7) for missing suggestion file_id"),
     }
 
     match diag.try_render(files, oob_diag, diag.default_config()) {
