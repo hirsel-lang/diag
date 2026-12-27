@@ -616,6 +616,35 @@ fn emit_source_char(mut out: String, c: char, w: u64, cfg: Config) {
     }
 }
 
+fn emit_caret_style_change(mut out: String, prev: u8, cur: u8, primary_st: Style, cfg: Config) {
+    if prev == 1 {
+        emit_reset_style(mut out, primary_st, cfg)
+    } else if prev == 2 {
+        emit_reset_style(mut out, cfg.styles.secondary_label, cfg)
+    }
+    if cur == 1 {
+        emit_open_style(mut out, primary_st, cfg)
+    } else if cur == 2 {
+        emit_open_style(mut out, cfg.styles.secondary_label, cfg)
+    }
+}
+
+fn emit_carets_many(mut out: String, caret: String, count: u64) {
+    if count == 2 {
+        string.push(mut out, caret)
+        string.push(mut out, caret)
+        return
+    }
+    let raw = string.as_bytes(caret)
+    if list.len(raw) == 1 && raw[0] < 0x80 {
+        if let Some(c) = char.from_u32(int.widen(raw[0])) {
+            string.push_fill(mut out, c, count)
+            return
+        }
+    }
+    string.push_repeat(mut out, caret, count)
+}
+
 fn emit_snippet_source(
     mut out: String,
     outer_padding: u64,
@@ -860,28 +889,31 @@ fn emit_snippet_source(
         emit_inner_gutter(mut out, severity, num_multi_labels, multi_labels, cfg)
         string.push_char(mut out, ' ')
 
-        let mut prev_style: Option[LabelStyle] = None
+        let limit = if src_bytes < max_label_end {
+            src_bytes
+        } else {
+            max_label_end
+        }
+        let use_color = cfg.color == Always
+        let mut prev_style: u8 = 0
         let mut ccol: u64 = 0
         let mut cat: u64 = 0
         let mut c_cursor: u64 = 0
         let mut primary_max_end: u64 = 0
         let mut secondary_max_end: u64 = 0
         let mut pending_spaces: u64 = 0
-        while cat < src_bytes {
-            if cat >= max_label_end {
-                break
-            }
+        while cat < limit {
             let b = raw[cat]
+            let is_ascii = b >= 0x20 && b < 0x7f
             let mut w: u64 = 1
             let mut next = cat + 1
-            if b < 0x20 || b >= 0x7f {
+            if !is_ascii {
                 let Some((c, n_at)) = string.next_scalar(source, cat) else {
                     break
                 }
                 w = shown_width(c, ccol, cfg)
                 next = n_at
             }
-            ccol += w
             while c_cursor < slen && single_labels[c_cursor].start < next {
                 let lbl = single_labels[c_cursor]
                 if lbl.start < lbl.end {
@@ -896,37 +928,62 @@ fn emit_snippet_source(
                 }
                 c_cursor += 1
             }
-            let cur_style: Option[LabelStyle] = if primary_max_end > cat {
-                Some(Primary)
+            let mut run_end = limit
+            let cur_style: u8 = if primary_max_end > cat {
+                if primary_max_end < run_end {
+                    run_end = primary_max_end
+                }
+                1
             } else if secondary_max_end > cat {
-                Some(Secondary)
+                if secondary_max_end < run_end {
+                    run_end = secondary_max_end
+                }
+                2
             } else {
-                None
+                if c_cursor < slen && single_labels[c_cursor].start < run_end {
+                    run_end = single_labels[c_cursor].start
+                }
+                0
             }
+            if is_ascii && next < run_end {
+                if cur_style != 0 && c_cursor < slen && single_labels[c_cursor].start < run_end {
+                    run_end = single_labels[c_cursor].start
+                }
+                while next < run_end && raw[next] >= 0x20 && raw[next] < 0x7f {
+                    next += 1
+                }
+                w = next - cat
+            }
+            ccol += w
 
             if prev_style != cur_style {
                 if pending_spaces > 0 {
-                    string.push_fill(mut out, ' ', pending_spaces)
+                    if pending_spaces == 1 {
+                        string.push(mut out, " ")
+                    } else {
+                        string.push_fill(mut out, ' ', pending_spaces)
+                    }
                     pending_spaces = 0
                 }
-                if let Some(ps) = prev_style {
-                    emit_reset_style(mut out, styles_label(cfg.styles, severity, ps), cfg)
-                }
-                if let Some(cs) = cur_style {
-                    emit_open_style(mut out, styles_label(cfg.styles, severity, cs), cfg)
+                if use_color {
+                    emit_caret_style_change(mut out, prev_style, cur_style, primary_st, cfg)
                 }
             }
 
-            match cur_style {
-                Some(Primary) => for _ in 0u64 .. w {
+            if cur_style == 1 {
+                if w == 1 {
                     string.push(mut out, cfg.chars.single_primary_caret)
-                },
-                Some(Secondary) => for _ in 0u64 .. w {
+                } else if w > 1 {
+                    emit_carets_many(mut out, cfg.chars.single_primary_caret, w)
+                }
+            } else if cur_style == 2 {
+                if w == 1 {
                     string.push(mut out, cfg.chars.single_secondary_caret)
-                },
-                None => {
-                    pending_spaces += w
-                },
+                } else if w > 1 {
+                    emit_carets_many(mut out, cfg.chars.single_secondary_caret, w)
+                }
+            } else {
+                pending_spaces += w
             }
 
             prev_style = cur_style
@@ -952,30 +1009,28 @@ fn emit_snippet_source(
             }
             c_cursor += 1
         }
-        let eof_style: Option[LabelStyle] = if primary_max_end > src_bytes {
-            Some(Primary)
+        let eof_style: u8 = if primary_max_end > src_bytes {
+            1
         } else if secondary_max_end > src_bytes {
-            Some(Secondary)
+            2
         } else {
-            None
+            0
         }
-        if prev_style != eof_style {
-            if let Some(ps) = prev_style {
-                emit_reset_style(mut out, styles_label(cfg.styles, severity, ps), cfg)
+        if use_color && prev_style != eof_style {
+            emit_caret_style_change(mut out, prev_style, eof_style, primary_st, cfg)
+        }
+        if eof_style == 1 {
+            string.push(mut out, cfg.chars.single_primary_caret)
+            if use_color {
+                emit_reset_style(mut out, primary_st, cfg)
             }
-            if let Some(cs) = eof_style {
-                emit_open_style(mut out, styles_label(cfg.styles, severity, cs), cfg)
+        } else if eof_style == 2 {
+            string.push(mut out, cfg.chars.single_secondary_caret)
+            if use_color {
+                emit_reset_style(mut out, cfg.styles.secondary_label, cfg)
             }
-        }
-        match eof_style {
-            Some(Primary) => string.push(mut out, cfg.chars.single_primary_caret),
-            Some(Secondary) => string.push(mut out, cfg.chars.single_secondary_caret),
-            None => if src_bytes < max_label_end {
-                string.push_char(mut out, ' ')
-            },
-        }
-        if let Some(cs) = eof_style {
-            emit_reset_style(mut out, styles_label(cfg.styles, severity, cs), cfg)
+        } else if src_bytes < max_label_end {
+            string.push_char(mut out, ' ')
         }
 
         if let Some(t_idx) = trailing_idx {
