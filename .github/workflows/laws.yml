@@ -33,4 +33,9 @@ jobs:
         hirsel.ai/diag@1/diag_laws/out_of_bounds_clamping_and_try_render
         hirsel.ai/diag@1/diag_laws/source_map_and_apply_suggestion
         hirsel.ai/diag@1/diag_laws/unicode_width_and_sanitization
+        hirsel.ai/diag@1/diag_laws/columns_count_completed_scalars_at_arbitrary_offsets
+        hirsel.ai/diag@1/diag_laws/context_windows_stop_at_file_boundaries
+        hirsel.ai/diag@1/diag_laws/line_starts_across_scan_boundaries
+        hirsel.ai/diag@1/diag_laws/multi_label_overlapping_hanging_priority_differential
+        hirsel.ai/diag@1/diag_laws/sanitize_controls_exhaustive_scalar_parity
       floors: '{".": 11}'
