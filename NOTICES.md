@@ -1,74 +1,20 @@
-# Third-Party Notices
+# Third-party notices
 
-This package incorporates design patterns, test fixtures, and data derived from the following third-party projects:
+The original Hirsel source in `hirsel.ai/diag` is licensed under the MIT license.
+Display width tables are supplied by the `hirsel.ai/term` dependency rather than bundled in this package.
 
 ## codespan-reporting
 
-Diagnostic layout algorithms and golden test fixtures are adapted from
-[codespan-reporting](https://github.com/brendanzab/codespan), licensed under the
-Apache License, Version 2.0. `laws/codespan_snapshot_rows.hirsel` holds the 92
-`codespan-reporting/tests/snapshots/term__*.snap` bodies verbatim and
-`laws/codespan_snapshots.hirsel` ports their inputs from `tests/term.rs`, both at
-revision b56329354ce0ecbe4afe7c85f7b76417678a5ef8.
+- **Upstream:** https://github.com/brendanzab/codespan (`codespan-reporting`)
+- **Revision:** `b56329354ce0ecbe4afe7c85f7b76417678a5ef8`
+- **Files:** `model.hirsel`, `render.hirsel`, `source.hirsel`, `style.hirsel`, `json.hirsel` (and test-only fixtures `laws/codespan_snapshot_rows.hirsel` and `laws/codespan_snapshots.hirsel`)
+- **Status:** Changed — diagnostic layout algorithms ported and adapted to Hirsel (test-only `laws/codespan_snapshot_rows.hirsel` holds verbatim `codespan-reporting/tests/snapshots/term__*.snap` bodies and `laws/codespan_snapshots.hirsel` ports their inputs from `tests/term.rs`). Upstream has no `NOTICE` file.
+- **License:** Apache-2.0
 
 Copyright 2018-2026 Brendan Zabarauskas and contributors.
-Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
-
-## Unicode Character Database (East Asian Width)
-
-The display-width table in `width.hirsel` is generated from Unicode 18.0.0
-`EastAsianWidth.txt` (matching Hirsel's `std` Unicode version) and is subject
-to the Unicode License v3 (https://www.unicode.org/license.txt).
-
-## Unicode License v3
 
 ```text
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright © 1991-2026 Unicode, Inc.
-
-NOTICE TO USER: Carefully read the following legal agreement. BY
-DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
-SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
-TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
-DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
-
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
-THIRD PARTY RIGHTS.
-
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
-BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
-FILES OR SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall
-not be used in advertising or otherwise to promote the sale, use or other
-dealings in these Data Files or Software without prior written
-authorization of the copyright holder.
-```
-
-## Apache License 2.0
-
-```text
-
-                                 Apache License
+Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 
