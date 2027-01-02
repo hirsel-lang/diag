@@ -2,7 +2,7 @@
 
 `hirsel.ai/diag@1` is a pure, deterministic, zero-authority source diagnostic
 rendering library for Hirsel tools, compilers, linters, and CLIs. It depends
-only on toolchain `std@1`.
+only on toolchain `std@1` and `hirsel.ai/term@1`.
 
 ## Features
 

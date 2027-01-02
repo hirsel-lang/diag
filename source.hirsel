@@ -115,7 +115,7 @@ fn compute_line_starts_long(raw: Bytes) -> List[u64] {
     let Some(first) = list.find_byte2(raw, 0, n, b'\r', b'\n') else {
         return [0u64]
     }
-    let mut starts: List[u64] = list.with_capacity(min_u64(n - first + 1, 64))
+    let mut starts: List[u64] = list.with_capacity(std.order.min(n - first + 1, 64))
     list.push(mut starts, 0)
     let mut i = first
     while n - i > 16 {
@@ -212,26 +212,26 @@ pub fn file_line_text(file: SourceFile, line_idx: u64) -> Option[View[String]] i
     Some(trim_line_end(raw))
 }
 
+fn clamp_line_offset(source: String, line_range: Span, byte_offset: u64) -> u64 {
+    let clamped_line_end = std.order.min(line_range.end, string.byte_len(source))
+    std.order.min(byte_offset, clamped_line_end)
+}
+
+fn line_column_and_floored(source: String, line_range: Span, byte_offset: u64) -> (u64, u64) {
+    let line_start = std.string.floor_boundary(source, line_range.start)
+    let end_index = clamp_line_offset(source, line_range, byte_offset)
+    if end_index <= line_range.start {
+        return (0, line_start)
+    }
+    let floored = std.string.floor_boundary(source, end_index)
+    (string.scalar_count(string.slice(source, line_start, floored)), floored)
+}
+
 /// 0-based Unicode scalar column index of `byte_offset` within `line_range`.
 /// Safe for out-of-bounds offsets and offsets falling inside multi-byte UTF-8 scalars.
 pub fn column_index(source: String, line_range: Span, byte_offset: u64) -> u64 {
-    let total = string.byte_len(source)
-    let clamped_line_end = if line_range.end > total {
-        total
-    } else {
-        line_range.end
-    }
-    let end_index = if byte_offset < clamped_line_end {
-        byte_offset
-    } else {
-        clamped_line_end
-    }
-    if end_index <= line_range.start {
-        return 0
-    }
-    let start = std.string.floor_boundary(source, line_range.start)
-    let end = std.string.floor_boundary(source, end_index)
-    string.scalar_count(string.slice(source, start, end))
+    let (col_idx, _) = line_column_and_floored(source, line_range, byte_offset)
+    col_idx
 }
 
 /// 1-based `(line, col)` location of `byte_offset` in `file`.

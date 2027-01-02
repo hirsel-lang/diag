@@ -38,4 +38,4 @@ jobs:
         hirsel.ai/diag@1/diag_laws/line_starts_across_scan_boundaries
         hirsel.ai/diag@1/diag_laws/multi_label_overlapping_hanging_priority_differential
         hirsel.ai/diag@1/diag_laws/sanitize_controls_exhaustive_scalar_parity
-      floors: '{".": 11}'
+      floors: '{".": 16}'

@@ -110,28 +110,7 @@ fn resolve_start(file: SourceFile, offset: u64) -> ResolvedStart {
             floored_start: 0,
         )
     }
-    let total = string.byte_len(file.source)
-    let clamped_line_end = if range.end > total {
-        total
-    } else {
-        range.end
-    }
-    let end_index = if offset < clamped_line_end {
-        offset
-    } else {
-        clamped_line_end
-    }
-    let line_start = std.string.floor_boundary(file.source, range.start)
-    if end_index <= range.start {
-        return ResolvedStart(
-            loc: Location(line: line_idx + 1, col: 1),
-            line_idx: line_idx,
-            line_range: range,
-            floored_start: line_start,
-        )
-    }
-    let floored = std.string.floor_boundary(file.source, end_index)
-    let col_idx = string.scalar_count(string.slice(file.source, line_start, floored))
+    let (col_idx, floored) = line_column_and_floored(file.source, range, offset)
     ResolvedStart(
         loc: Location(line: line_idx + 1, col: col_idx + 1),
         line_idx: line_idx,
@@ -151,17 +130,7 @@ fn resolve_end(
     }
     let last_line = start_info.line_idx + 1 == list.len(file.line_starts)
     if last_line || clamped_end < start_info.line_range.end {
-        let total = string.byte_len(file.source)
-        let clamped_line_end = if start_info.line_range.end > total {
-            total
-        } else {
-            start_info.line_range.end
-        }
-        let end_index = if clamped_end < clamped_line_end {
-            clamped_end
-        } else {
-            clamped_line_end
-        }
+        let end_index = clamp_line_offset(file.source, start_info.line_range, clamped_end)
         if end_index <= start_info.line_range.start {
             return Location(line: start_info.line_idx + 1, col: 1)
         }

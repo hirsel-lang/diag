@@ -45,22 +45,6 @@ type ActiveUnderline: key {
     bound: VerticalBound,
 }
 
-fn min_u64(a: u64, b: u64) -> u64 {
-    if a < b {
-        a
-    } else {
-        b
-    }
-}
-
-fn max_u64(a: u64, b: u64) -> u64 {
-    if a > b {
-        a
-    } else {
-        b
-    }
-}
-
 fn count_digits(n: u64) -> u64 {
     if n < 10 {
         return 1
@@ -75,7 +59,7 @@ fn count_digits(n: u64) -> u64 {
 }
 
 fn is_overlapping(a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> bool {
-    max_u64(a_start, b_start) < min_u64(a_end, b_end)
+    std.order.max(a_start, b_start) < std.order.min(a_end, b_end)
 }
 
 fn label_priority(s: LabelStyle) -> u64 {
@@ -493,7 +477,7 @@ fn build_caret_pointers(
 
 fn emit_multi_rule(mut out: String, source: String, stop: u64, unit: String, cfg: Config) {
     let raw = string.as_bytes(source)
-    let limit = min_u64(stop, list.len(raw))
+    let limit = std.order.min(stop, list.len(raw))
     let mut col: u64 = 0
     let mut at: u64 = 0
     while at < limit {
@@ -732,13 +716,13 @@ fn emit_snippet_source(
                     Top(start) => {
                         multi_top_min_start = match multi_top_min_start {
                             None => Some(start),
-                            Some(prev) => Some(min_u64(prev, start)),
+                            Some(prev) => Some(std.order.min(prev, start)),
                         }
                     },
                     Bottom(end_off, _) => {
                         multi_bottom_max_end = match multi_bottom_max_end {
                             None => Some(end_off),
-                            Some(prev) => Some(max_u64(prev, end_off)),
+                            Some(prev) => Some(std.order.max(prev, end_off)),
                         }
                     },
                 }
@@ -855,8 +839,8 @@ fn emit_snippet_source(
             if has_message {
                 num_messages += 1
             }
-            max_label_start = max_u64(max_label_start, lbl.start)
-            max_label_end = max_u64(max_label_end, lbl.end)
+            max_label_start = std.order.max(max_label_start, lbl.start)
+            max_label_end = std.order.max(max_label_end, lbl.end)
             if lbl.end == max_label_end {
                 if !has_message {
                     trailing_idx = None
@@ -1186,7 +1170,7 @@ fn emit_suggestion_preview(
     let clamped = clamp_span(sug.span, total)
     let start = std.string.floor_boundary(file.source, clamped.start)
     let raw_end = std.string.floor_boundary(file.source, clamped.end)
-    let end = max_u64(start, raw_end)
+    let end = std.order.max(start, raw_end)
 
     let start_line_idx = file_line_index(file, start)
     let end_line_idx = file_line_index(file, end)
@@ -1195,7 +1179,7 @@ fn emit_suggestion_preview(
     let end_trimmed = trim_line_end(string.slice(file.source, end_range.start, end_range.end))
     let end_trimmed_abs = end_range.start + string.byte_len(end_trimmed)
 
-    let prefix = string.slice(file.source, start_range.start, min_u64(start, start_range.end))
+    let prefix = string.slice(file.source, start_range.start, std.order.min(start, start_range.end))
     let suffix = if end < end_trimmed_abs {
         string.slice(file.source, end, end_trimmed_abs)
     } else {
@@ -1448,18 +1432,18 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
         for ctx_idx in first .. start_line_idx {
             let _ = show_line(mut labeled_files[file_pos], file, ctx_idx)
         }
-        let after = min_u64(
+        let after = std.order.min(
             file_line_count(file),
             int.saturating_add(end_line_num, cfg.after_label_lines),
         )
-        outer_padding = max_u64(outer_padding, count_digits(after))
+        outer_padding = std.order.max(outer_padding, count_digits(after))
         for ctx_idx in end_line_num .. after {
             let _ = show_line(mut labeled_files[file_pos], file, ctx_idx)
         }
 
         if start_line_idx == end_line_idx {
             let label_start = clamped.start - start_line_range.start
-            let label_end = max_u64(clamped.end - start_line_range.start, label_start + 1)
+            let label_end = std.order.max(clamped.end - start_line_range.start, label_start + 1)
             let lpos = find_or_insert_line(
                 mut labeled_files[file_pos],
                 start_line_idx,
@@ -1476,11 +1460,11 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
                 start_line_idx,
                 start_line_range,
             )
-            let head = min_u64(
+            let head = std.order.min(
                 int.saturating_add(start_line_idx + 1, cfg.start_context_lines),
                 end_line_idx,
             )
-            let tail = max_u64(head, int.saturating_sub(end_line_idx, cfg.end_context_lines))
+            let tail = std.order.max(head, int.saturating_sub(end_line_idx, cfg.end_context_lines))
             for line_idx in start_line_idx + 1 .. head {
                 let _ = show_line(mut labeled_files[file_pos], file, line_idx)
             }
@@ -1516,8 +1500,8 @@ fn render_rich_into(mut out: String, files: SourceMap, diag: Diagnostic, cfg: Co
             let clamped = clamp_span(sug.span, string.byte_len(file.source))
             let sline = file_line_index(file, clamped.start) + 1
             let eline = file_line_index(file, clamped.end) + 1
-            outer_padding = max_u64(outer_padding, count_digits(sline))
-            outer_padding = max_u64(outer_padding, count_digits(eline))
+            outer_padding = std.order.max(outer_padding, count_digits(sline))
+            outer_padding = std.order.max(outer_padding, count_digits(eline))
         }
     }
 
